@@ -1,0 +1,128 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const cliEntry = path.resolve(
+  process.argv[2] ?? "_build/js/release/build/cmd/main/main.js",
+);
+assert.ok(fs.existsSync(cliEntry), `CLI bundle not found at ${cliEntry}`);
+
+function runCli(args) {
+  return spawnSync(process.execPath, [cliEntry, ...args], {
+    encoding: "utf8",
+  });
+}
+
+const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sievepath-cli-"));
+
+function writeFile(rel, content) {
+  const full = path.join(tmpRoot, rel);
+  fs.mkdirSync(path.dirname(full), { recursive: true });
+  fs.writeFileSync(full, content, "utf8");
+  return full;
+}
+
+try {
+  // 构造包含多层级联 .gitignore 的真实工作目录夹具
+  writeFile(
+    "repo/.gitignore",
+    "*.log\ndist/\n!dist/keep.wasm\n*.gen.ts\n",
+  );
+  writeFile("repo/packages/web/.gitignore", "!*.gen.ts\n.env.local\n");
+  writeFile("repo/src/main.mbt", "fn main {}\n");
+  writeFile("repo/debug.log", "trace\n");
+  writeFile("repo/dist/app.js", "console.log(1)\n");
+  writeFile("repo/dist/keep.wasm", "wasm\n");
+  writeFile("repo/packages/api/schema.gen.ts", "export {}\n");
+  writeFile("repo/packages/web/routes.gen.ts", "export {}\n");
+  writeFile("repo/packages/web/.env.local", "SECRET=1\n");
+
+  const repoDir = path.join(tmpRoot, "repo");
+
+  // 1. filter 子命令（JSON 输出 + 级联覆盖 + 父目录剪枝）
+  const filterRes = runCli(["filter", repoDir, "--json"]);
+  assert.equal(filterRes.status, 0, filterRes.stderr);
+  const filterJson = JSON.parse(filterRes.stdout);
+  const includedPaths = filterJson.included.map((x) => x.path);
+  const ignoredPaths = filterJson.ignored.map((x) => x.path);
+  assert.ok(includedPaths.includes("src/main.mbt"));
+  assert.ok(includedPaths.includes("packages/web/routes.gen.ts"));
+  assert.ok(ignoredPaths.includes("packages/api/schema.gen.ts"));
+  assert.ok(ignoredPaths.includes("packages/web/.env.local"));
+  assert.ok(ignoredPaths.includes("dist/keep.wasm"));
+
+  // 2. explain 子命令（验证父目录剪枝阻断和被锁死的否定规则）
+  const explainRes = runCli([
+    "explain",
+    repoDir,
+    "dist/keep.wasm",
+    "--json",
+  ]);
+  assert.equal(explainRes.status, 0, explainRes.stderr);
+  const explainJson = JSON.parse(explainRes.stdout);
+  assert.equal(explainJson.decision.verdict, "ignored");
+  assert.equal(explainJson.decision.reason.kind, "blocked_by_ignored_parent");
+  assert.equal(explainJson.blocked_negations.length, 1);
+
+  // 3. explain --flat（.dockerignore 扁平反选语义）
+  const flatExplain = runCli([
+    "explain",
+    repoDir,
+    "dist/keep.wasm",
+    "--flat",
+    "--json",
+  ]);
+  assert.equal(flatExplain.status, 0, flatExplain.stderr);
+  const flatJson = JSON.parse(flatExplain.stdout);
+  assert.equal(flatJson.decision.verdict, "included");
+
+  // 4. audit 子命令（捕获 repo/.gitignore 中的不可达反选，返回退出码 2）
+  const auditBad = runCli(["audit", repoDir, "--json"]);
+  assert.equal(auditBad.status, 2);
+  const auditBadJson = JSON.parse(auditBad.stdout);
+  assert.equal(auditBadJson.error_count, 1);
+  assert.equal(auditBadJson.findings[0].kind, "unreachable_negation");
+
+  // 5. audit 干净规则文件返回退出码 0
+  const cleanFile = writeFile("rules/clean.gitignore", "dist/*\n!dist/keep.wasm\n*.log\n");
+  const auditGood = runCli(["audit", cleanFile, "--strict", "--json"]);
+  assert.equal(auditGood.status, 0, auditGood.stderr);
+  const auditGoodJson = JSON.parse(auditGood.stdout);
+  assert.equal(auditGoodJson.findings.length, 0);
+
+  // 6. diff 子命令（量化修改规则前后对真实目录的影响）
+  const beforeFile = writeFile("rules/before.gitignore", "dist/\n*.log\n");
+  const afterFile = writeFile("rules/after.gitignore", "dist/*\n!dist/keep.wasm\n*.log\n*.gen.ts\n");
+  const diffRes = runCli([
+    "diff",
+    "--before",
+    beforeFile,
+    "--after",
+    afterFile,
+    "--dir",
+    repoDir,
+    "--json",
+  ]);
+  assert.equal(diffRes.status, 0, diffRes.stderr);
+  const diffJson = JSON.parse(diffRes.stdout);
+  assert.deepEqual(
+    diffJson.newly_included.map((x) => x.path),
+    ["dist", "dist/keep.wasm"],
+  );
+  assert.deepEqual(
+    diffJson.newly_ignored.map((x) => x.path),
+    ["packages/api/schema.gen.ts", "packages/web/routes.gen.ts"],
+  );
+
+  // 7. 错误输入防护（不存在路径与越界路径返回非零退出码）
+  const badPathRes = runCli(["explain", repoDir, "../escape.txt"]);
+  assert.equal(badPathRes.status, 1);
+  const missingFileRes = runCli(["audit", path.join(tmpRoot, "missing.ignore")]);
+  assert.equal(missingFileRes.status, 1);
+
+  console.log("CLI verification passed (7 end-to-end scenarios).");
+} finally {
+  fs.rmSync(tmpRoot, { recursive: true, force: true });
+}
