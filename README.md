@@ -1,0 +1,169 @@
+# sievepath
+
+[![CI](https://github.com/Novanke/sievepath/actions/workflows/ci.yml/badge.svg)](https://github.com/Novanke/sievepath/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
+
+`sievepath` 是一个纯原创、零第三方依赖的 MoonBit 路径匹配与多层级联忽略规则引擎，支持 **Wasm GC** 与 **JavaScript** 双后端，并提供开箱即用的离线命令行工具。
+
+除了基础的 Glob / `.gitignore` 布尔匹配外，`sievepath` 聚焦真实工程中最常遇到的四个痛点：
+1. **杜绝回溯灾难（ReDoS-Free）**：段内通配（`*`, `?`, `[a-z]`, `[!0-9]`）与跨目录通配（`**`）均采用滚动布尔动态规划（Thompson NFA 前沿）实现，最坏时间复杂度严格多项式受控，免疫指数级回溯卡死。
+2. **多层级联作用域与双语义模式**：自动按目录深度合并多份规则文件；同时支持标准 **`.gitignore` 父目录剪枝语义**（父目录被忽略时子路径反选无法生效）与 **`.dockerignore` 扁平反选语义**（`prune_ignored_dirs=false`）。
+3. **决策归因追踪（Explain）**：回答“为什么某文件被忽略或保留”，列出完整规则命中链、被覆盖的先前规则，以及因父目录剪枝而失效的否定规则（`blocked_negations`）。
+4. **静态规则审计（Audit）与变更影响分析（Diff）**：在修改或合入忽略文件前，静态发现不可达否定规则、遮蔽/重复死规则、语法错误与反斜杠路径分隔符陷阱，并对照真实目录树量化新旧规则的精确影响差异。
+
+---
+
+## 环境要求
+
+- **MoonBit 编译器**：`moonc >= 1.0.0-rc1`（本地开发与 CI 实测通过 `v1.0.0-rc1`）
+- **Node.js**：`>= 22.16`（仅运行 JavaScript 后端产物与离线 CLI 时需要）
+
+---
+
+## 安装方式
+
+在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
+
+```sh
+moon add Novanke/sievepath@0.1.0
+```
+
+在需要使用的包的 `moon.pkg` 中导入：
+
+```moonbit
+import {
+  "Novanke/sievepath" @sieve,
+}
+```
+
+---
+
+## 快速上手（SDK 最小示例）
+
+```moonbit
+fn main {
+  // 1. 单行 Glob 快速匹配
+  let hit = @sieve.glob_match("src/**/test_[0-9]?.mbt", "src/core/test_1a.mbt").unwrap()
+  println("glob hit: " + hit.to_string())
+
+  // 2. 多层级联规则编译、路径归因与静态审计
+  let root = @sieve.RuleFileInput::new(".gitignore", "", "dist/\n!dist/keep.wasm\n*.log\n")
+  let sub = @sieve.RuleFileInput::new("docs/.gitignore", "docs", "!*.log\n")
+  let rules = @sieve.RuleSet::from_files([root, sub]).unwrap()
+
+  // 追踪为何 dist/keep.wasm 依然被忽略，并定位被锁死的否定规则
+  let detail = rules.explain_detailed("dist/keep.wasm").unwrap()
+  println(detail.to_text())
+
+  // 对规则集执行静态审计（可直接接入 CI 门禁）
+  let audit = rules.audit()
+  println(audit.to_text())
+}
+```
+
+---
+
+## 内置可运行场景示例
+
+仓库提供 3 个覆盖不同实用场景的完整可执行示例，均支持 `wasm-gc` 与 `js` 双后端运行：
+
+```sh
+# 场景 1：构建工具 / 代码扫描器的多层级联过滤与目录剪枝
+moon run examples/filter_sdk --target wasm-gc --release --deny-warn
+moon run examples/filter_sdk --target js --release --deny-warn
+
+# 场景 2：CI 静态规则审计与疑难路径归因追踪
+moon run examples/audit_sdk --target wasm-gc --release --deny-warn
+moon run examples/audit_sdk --target js --release --deny-warn
+
+# 场景 3：修改发布或容器忽略规则前的变更影响对比分析
+moon run examples/impact_sdk --target wasm-gc --release --deny-warn
+moon run examples/impact_sdk --target js --release --deny-warn
+```
+
+---
+
+## 离线命令行工具（CLI）
+
+核心逻辑完全由 MoonBit 编写，仅通过 `cmd/main/host.mbt` 适配 Node.js 文件系统与进程接口。
+
+### 构建 CLI
+
+```sh
+moon build --target js --release --deny-warn
+```
+
+编译产物位于 `_build/js/release/build/cmd/main/main.js`。
+
+### 常用子命令
+
+```sh
+# 1. 按目录内各级 .gitignore 筛选保留文件（支持 --show-ignored / --flat / --json）
+node _build/js/release/build/cmd/main/main.js filter .
+
+# 2. 解释特定路径为何被忽略或保留（输出完整命中链与被阻断的反选规则）
+node _build/js/release/build/cmd/main/main.js explain . _build/js/release/build/cmd/main/main.js
+
+# 3. 对单个规则文件或整个目录的忽略文件做静态审计（发现 error 返回退出码 2，--strict 时含 warning 也返回 2）
+node _build/js/release/build/cmd/main/main.js audit .gitignore --strict
+
+# 4. 修改忽略规则前，预览对真实目录树的影响差异（新增忽略 / 重新纳入）
+node _build/js/release/build/cmd/main/main.js diff --before old.gitignore --after new.gitignore --dir . --json
+```
+
+---
+
+## 完整验证与复现
+
+在仓库根目录执行以下命令即可完整复现与 CI 一致的检查、测试、双后端构建、示例运行与真实目录 CLI 校验：
+
+```sh
+moon version --all
+moon fmt --check
+moon info
+git diff --exit-code -- '*.mbti'
+moon check --target wasm-gc --deny-warn
+moon check --target js --deny-warn
+moon test --target wasm-gc --deny-warn
+moon test --target js --deny-warn
+moon build --target wasm-gc --release --deny-warn
+moon build --target js --release --deny-warn
+moon run examples/filter_sdk --target wasm-gc --release --deny-warn
+moon run examples/filter_sdk --target js --release --deny-warn
+moon run examples/audit_sdk --target wasm-gc --release --deny-warn
+moon run examples/audit_sdk --target js --release --deny-warn
+moon run examples/impact_sdk --target wasm-gc --release --deny-warn
+moon run examples/impact_sdk --target js --release --deny-warn
+node scripts/verify_cli.mjs
+```
+
+---
+
+## 项目结构
+
+```text
+sievepath/
+├── types.mbt              # 公共配置与核心输入基础类型
+├── path.mbt               # 跨平台 POSIX 路径规范化、祖先链与作用域相对化
+├── pattern.mbt            # Glob / Ignore 词法语法编译器与精确语法错误诊断
+├── matcher.mbt            # 无回溯灾难（ReDoS-Free）滚动 DP 段/路径匹配器
+├── engine.mbt             # 多层级联作用域求值引擎与父目录剪枝 / 扁平双模式
+├── explain.mbt            # 决策归因追踪、被阻断否定规则识别与批量过滤
+├── audit.mbt              # 静态规则审计器（不可达反选、遮蔽、重复、通配、语法）
+├── diff.mbt               # 规则变更影响对比分析器
+├── format.mbt             # 确定性 RFC 8259 JSON 与终端可读文本格式化器
+├── *_test.mbt             # 覆盖核心功能与边界压力的完整黑盒测试套件
+├── examples/              # filter_sdk / audit_sdk / impact_sdk 三个双后端可运行示例
+├── cmd/main/              # 纯 MoonBit Node.js 离线 CLI 工具
+├── scripts/verify_cli.mjs # 真实目录夹具端到端 CLI 自动化验证脚本
+├── docs/architecture.md   # 核心算法复杂度与语义边界说明
+└── .github/workflows/ci.yml
+```
+
+更多算法设计与语义细节请参见 [docs/architecture.md](docs/architecture.md)。
+
+---
+
+## 开源许可证
+
+本项目为纯原创实现，采用 OSI 认可的 **Apache License 2.0** 开源许可证发布，完整条款见 [LICENSE](LICENSE)。
