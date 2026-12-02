@@ -1,0 +1,75 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - name: Install official MoonBit toolchain
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            pwsh -NoProfile -Command 'irm https://cli.moonbitlang.com/install/powershell.ps1 | iex'
+            echo "$USERPROFILE/.moon/bin" >> "$GITHUB_PATH"
+          else
+            curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+            echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Verify moonc >= 1.0.0-rc1
+        shell: bash
+        run: |
+          moon version --all
+          node -e '
+            const { execFileSync } = require("node:child_process");
+            const out = execFileSync("moonc", ["-v"], { encoding: "utf8" }).trim();
+            const m = out.match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?(?:\+[\w.-]+)?/);
+            if (!m) throw new Error("Cannot parse moonc version: " + out);
+            const [maj, min, pat] = m.slice(1, 4).map(Number);
+            const pre = m[4];
+            const ok =
+              maj > 1 ||
+              (maj === 1 && (min > 0 || pat > 0 || !pre || /^rc[1-9]\d*(?:\.[\w.-]+)?$/.test(pre)));
+            if (!ok) throw new Error("sievepath requires moonc >= 1.0.0-rc1, got: " + out);
+            console.log("Verified moonc version:", out);
+          '
+      - name: Check formatting and public interface
+        shell: bash
+        run: |
+          moon fmt --check
+          moon info
+          git diff --exit-code -- '*.mbti'
+      - name: Check, test, and build (wasm-gc & js)
+        shell: bash
+        run: |
+          moon check --target wasm-gc --deny-warn
+          moon check --target js --deny-warn
+          moon test --target wasm-gc --deny-warn
+          moon test --target js --deny-warn
+          moon build --target wasm-gc --release --deny-warn
+          moon build --target js --release --deny-warn
+      - name: Run SDK examples and end-to-end CLI verification
+        shell: bash
+        run: |
+          moon run examples/filter_sdk --target wasm-gc --release --deny-warn
+          moon run examples/filter_sdk --target js --release --deny-warn
+          moon run examples/audit_sdk --target wasm-gc --release --deny-warn
+          moon run examples/audit_sdk --target js --release --deny-warn
+          moon run examples/impact_sdk --target wasm-gc --release --deny-warn
+          moon run examples/impact_sdk --target js --release --deny-warn
+          node scripts/verify_cli.mjs

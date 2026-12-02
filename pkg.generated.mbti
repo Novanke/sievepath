@@ -1,0 +1,276 @@
+// Generated using `moon info`, DON'T EDIT IT
+package "Novanke/sievepath"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn compare_rulesets(RuleSet, RuleSet, Array[PathEntry]) -> ImpactReport
+
+pub fn compare_rulesets_paths(RuleSet, RuleSet, Array[String]) -> ImpactReport
+
+pub fn compile_rule(String) -> Result[CompiledRule, PatternError]
+
+pub fn glob_match(String, String, is_dir? : Bool, case_sensitive? : Bool) -> Result[Bool, String]
+
+pub fn join_segments(Array[String]) -> String
+
+pub fn match_path_segments(Array[PatternSegment], Array[String], case_sensitive? : Bool) -> Bool
+
+pub fn match_segment_atoms(Array[SegmentAtom], String, case_sensitive? : Bool) -> Bool
+
+pub fn normalize_path(String, is_dir? : Bool) -> Result[NormalizedPath, PathError]
+
+pub fn normalize_scope_dir(String) -> Result[Array[String], PathError]
+
+pub fn parse_ignore_line(String, Int32, RuleSource, Array[String]) -> ParsedLine
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct AuditFinding {
+  severity : AuditSeverity
+  kind : AuditKind
+  source : RuleSource
+  related_source : RuleSource?
+  message : String
+  suggestion : String
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AuditKind {
+  SyntaxError
+  UnreachableNegation
+  ShadowedRule
+  DuplicateRule
+  RedundantNegation
+  BroadWildcard
+  BackslashPathSeparator
+}
+
+#derive(Eq, @debug.Debug)
+pub struct AuditReport {
+  rule_count : Int32
+  error_count : Int32
+  warning_count : Int32
+  info_count : Int32
+  findings : Array[AuditFinding]
+}
+pub fn AuditReport::has_errors(Self) -> Bool
+pub fn AuditReport::to_json_string(Self) -> String
+pub fn AuditReport::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum AuditSeverity {
+  Error
+  Warning
+  Info
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum CharClassItem {
+  Single(Char)
+  Range(Char, Char)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct CompiledRule {
+  id : Int32
+  source : RuleSource
+  scope_segments : Array[String]
+  action : RuleAction
+  dir_only : Bool
+  anchored : Bool
+  normalized_pattern : String
+  segments : Array[PatternSegment]
+  has_backslash_hint : Bool
+}
+pub fn CompiledRule::matches(Self, NormalizedPath, case_sensitive? : Bool) -> Bool
+pub fn CompiledRule::matches_relative(Self, NormalizedPath, case_sensitive? : Bool) -> Bool
+
+#derive(Eq, @debug.Debug)
+pub(all) enum DecisionReason {
+  DefaultIncluded
+  MatchedRule(Int32, RuleSource, RuleAction)
+  BlockedByIgnoredParent(String, Int32, RuleSource)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct EvalOptions {
+  prune_ignored_dirs : Bool
+  case_sensitive : Bool
+}
+pub fn EvalOptions::default() -> Self
+pub fn EvalOptions::new(prune_ignored_dirs? : Bool, case_sensitive? : Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct ExplainDetail {
+  decision : PathDecision
+  blocked_negations : Array[CompiledRule]
+}
+pub fn ExplainDetail::to_json_string(Self) -> String
+pub fn ExplainDetail::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct FilterReport {
+  included : Array[PathDecision]
+  ignored : Array[PathDecision]
+  invalid_paths : Array[(String, PathError)]
+}
+pub fn FilterReport::to_json_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct ImpactReport {
+  total_entries : Int32
+  newly_ignored : Array[PathImpact]
+  newly_included : Array[PathImpact]
+  unchanged_included : Int32
+  unchanged_ignored : Int32
+  invalid_paths : Array[(String, PathError)]
+}
+pub fn ImpactReport::has_changes(Self) -> Bool
+pub fn ImpactReport::to_json_string(Self) -> String
+pub fn ImpactReport::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct NormalizedPath {
+  raw : String
+  canonical : String
+  segments : Array[String]
+  is_dir : Bool
+}
+pub fn NormalizedPath::ancestors(Self) -> Array[Self]
+pub fn NormalizedPath::relative_to(Self, Array[String], case_sensitive? : Bool) -> Self?
+
+#derive(Eq, @debug.Debug)
+pub struct ParseIssue {
+  source : RuleSource
+  error : PatternError
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ParsedLine {
+  Blank
+  Comment
+  Rule(CompiledRule)
+  Invalid(RuleSource, PatternError)
+}
+
+#derive(Eq, @debug.Debug)
+pub struct PathDecision {
+  path : String
+  is_dir : Bool
+  verdict : Verdict
+  reason : DecisionReason
+  trace : Array[TraceStep]
+}
+pub fn PathDecision::effective_rule(Self) -> RuleSource?
+pub fn PathDecision::to_json_string(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct PathEntry {
+  path : String
+  is_dir : Bool
+}
+pub fn PathEntry::new(String, is_dir? : Bool) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PathError {
+  EmptyPath
+  NullByte
+  ParentEscape(String)
+}
+pub fn PathError::message(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct PathImpact {
+  path : String
+  is_dir : Bool
+  before : PathDecision
+  after : PathDecision
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PatternError {
+  EmptyPattern
+  UnclosedCharClass(Int32)
+  EmptyCharClass(Int32)
+  InvalidCharRange(Int32, Char, Char)
+  TrailingEscape(Int32)
+}
+pub fn PatternError::message(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum PatternSegment {
+  GlobStar
+  Segment(Array[SegmentAtom])
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum RuleAction {
+  Ignore
+  Include
+}
+
+#derive(Eq, @debug.Debug)
+pub struct RuleFileInput {
+  file : String
+  scope_dir : String
+  content : String
+}
+pub fn RuleFileInput::new(String, String, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct RuleSet {
+  rules : Array[CompiledRule]
+  parse_issues : Array[ParseIssue]
+  options : EvalOptions
+}
+pub fn RuleSet::audit(Self) -> AuditReport
+pub fn RuleSet::evaluate_normalized(Self, NormalizedPath) -> PathDecision
+pub fn RuleSet::explain(Self, String, is_dir? : Bool) -> Result[PathDecision, PathError]
+pub fn RuleSet::explain_detailed(Self, String, is_dir? : Bool) -> Result[ExplainDetail, PathError]
+pub fn RuleSet::filter_entries(Self, Array[PathEntry]) -> FilterReport
+pub fn RuleSet::filter_paths(Self, Array[String]) -> FilterReport
+pub fn RuleSet::from_files(Array[RuleFileInput], options? : EvalOptions) -> Result[Self, PathError]
+pub fn RuleSet::from_gitignore(String, file? : String, scope_dir? : String, options? : EvalOptions) -> Result[Self, PathError]
+pub fn RuleSet::is_ignored(Self, String, is_dir? : Bool) -> Result[Bool, PathError]
+pub fn RuleSet::should_enter_dir(Self, String) -> Result[Bool, PathError]
+
+#derive(Eq, @debug.Debug)
+pub struct RuleSource {
+  file : String
+  scope_dir : String
+  line : Int32
+  raw_line : String
+}
+pub fn RuleSource::new(String, String, Int32, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub(all) enum SegmentAtom {
+  Literal(Char)
+  AnyChar
+  AnySeq
+  CharClass(Bool, Array[CharClassItem])
+}
+
+#derive(Eq, @debug.Debug)
+pub struct TraceStep {
+  rule_id : Int32
+  source : RuleSource
+  action : RuleAction
+  matched_target : String
+  superseded : Bool
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum Verdict {
+  Included
+  Ignored
+}
+
+// Type aliases
+
+// Traits
