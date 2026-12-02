@@ -8,6 +8,16 @@ pub(all) enum PathError {
 }
 
 ///|
+/// 将路径错误格式化为可读描述。
+pub fn PathError::message(self : PathError) -> String {
+  match self {
+    EmptyPath => "path is empty or refers only to current directory"
+    NullByte => "path contains NUL byte"
+    ParentEscape(raw) => "path escapes repository root via '..': " + raw
+  }
+}
+
+///|
 /// 规范化后的 POSIX 相对路径表示。
 #derive(Eq, Debug)
 pub struct NormalizedPath {

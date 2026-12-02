@@ -36,6 +36,27 @@ pub(all) enum PatternError {
 }
 
 ///|
+/// 将模式语法错误格式化为可读描述。
+pub fn PatternError::message(self : PatternError) -> String {
+  match self {
+    EmptyPattern => "empty pattern after stripping modifiers"
+    UnclosedCharClass(col) =>
+      "unclosed character class '[' at column " + col.to_string()
+    EmptyCharClass(col) =>
+      "empty character class '[]' at column " + col.to_string()
+    InvalidCharRange(col, start, end) =>
+      "invalid reversed character range '" +
+      start.to_string() +
+      "-" +
+      end.to_string() +
+      "' at column " +
+      col.to_string()
+    TrailingEscape(col) =>
+      "trailing backslash escape at column " + col.to_string()
+  }
+}
+
+///|
 /// 编译后的单条规则。
 #derive(Eq, Debug)
 pub struct CompiledRule {
