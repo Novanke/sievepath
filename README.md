@@ -25,7 +25,7 @@
 在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
 
 ```sh
-moon add Novanke/sievepath@0.1.0
+moon add Novanke/sievepath@0.1.1
 ```
 
 在需要使用的包的 `moon.pkg` 中导入：
@@ -165,5 +165,7 @@ sievepath/
 ---
 
 ## 开源许可证
+
+Copyright 2026 Novanke.
 
 本项目为纯原创实现，采用 OSI 认可的 **Apache License 2.0** 开源许可证发布，完整条款见 [LICENSE](LICENSE)。
