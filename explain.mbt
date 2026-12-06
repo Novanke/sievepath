@@ -56,7 +56,11 @@ pub fn RuleSet::explain_detailed(
     BlockedByIgnoredParent(_, _, _) =>
       for rule in self.rules {
         if rule.action == Include &&
-          rule.matches(norm, case_sensitive=self.options.case_sensitive) {
+          rule.match_scoped(
+            norm,
+            case_sensitive=self.options.case_sensitive,
+            gitignore=true,
+          ) {
           blocked_negations.push(rule)
         }
       }

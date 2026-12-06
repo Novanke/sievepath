@@ -105,6 +105,15 @@ pub fn match_path_segments(
   path_segs : Array[String],
   case_sensitive~ : Bool = true,
 ) -> Bool {
+  match_path_segment_view(pat_segs, path_segs.exact_view(), case_sensitive~)
+}
+
+///|
+fn match_path_segment_view(
+  pat_segs : Array[PatternSegment],
+  path_segs : ArrayView[String],
+  case_sensitive~ : Bool,
+) -> Bool {
   let m = pat_segs.length()
   let mut dp = Array::make(m + 1, false)
   dp[0] = true
@@ -144,15 +153,33 @@ pub fn CompiledRule::matches_relative(
   rel_path : NormalizedPath,
   case_sensitive~ : Bool = true,
 ) -> Bool {
+  self.match_relative(rel_path, case_sensitive~, gitignore=false)
+}
+
+///|
+fn CompiledRule::match_relative(
+  self : CompiledRule,
+  rel_path : NormalizedPath,
+  case_sensitive~ : Bool,
+  gitignore~ : Bool,
+) -> Bool {
   if self.dir_only && !rel_path.is_dir {
     return false
   }
   if self.anchored {
-    return match_path_segments(
-      self.segments,
-      rel_path.segments,
-      case_sensitive~,
-    )
+    let path_segments = rel_path.segments
+    if gitignore && self.segments.last() == Some(GlobStar) {
+      if path_segments.is_empty() {
+        return false
+      }
+      // 为末尾的 `/**` 保留一个路径段，其余段仍按原有 Glob 规则匹配。
+      return match_path_segment_view(
+        self.segments,
+        path_segments.exact_view(end=path_segments.length() - 1),
+        case_sensitive~,
+      )
+    }
+    return match_path_segments(self.segments, path_segments, case_sensitive~)
   }
   if self.segments.length() == 1 {
     match self.segments[0] {
@@ -174,9 +201,19 @@ pub fn CompiledRule::matches(
   path : NormalizedPath,
   case_sensitive~ : Bool = true,
 ) -> Bool {
+  self.match_scoped(path, case_sensitive~, gitignore=false)
+}
+
+///|
+fn CompiledRule::match_scoped(
+  self : CompiledRule,
+  path : NormalizedPath,
+  case_sensitive~ : Bool,
+  gitignore~ : Bool,
+) -> Bool {
   match path.relative_to(self.scope_segments, case_sensitive~) {
     None => false
-    Some(rel) => self.matches_relative(rel, case_sensitive~)
+    Some(rel) => self.match_relative(rel, case_sensitive~, gitignore~)
   }
 }
 

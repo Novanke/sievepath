@@ -142,7 +142,11 @@ fn RuleSet::eval_single_target(
   let mut verdict = Included
   let mut reason = DefaultIncluded
   for rule in self.rules {
-    if rule.matches(target, case_sensitive=self.options.case_sensitive) {
+    if rule.match_scoped(
+        target,
+        case_sensitive=self.options.case_sensitive,
+        gitignore=true,
+      ) {
       hits.push({
         rule_id: rule.id,
         source: rule.source,

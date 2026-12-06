@@ -73,3 +73,5 @@ jobs:
           moon run examples/impact_sdk --target wasm-gc --release --deny-warn
           moon run examples/impact_sdk --target js --release --deny-warn
           node scripts/verify_cli.mjs
+      - name: Compare default ignore decisions with Git
+        run: node scripts/verify_gitignore.mjs

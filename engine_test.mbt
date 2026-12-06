@@ -34,6 +34,47 @@ test "directory pruning blocks negations inside an ignored parent directory" {
 }
 
 ///|
+test "trailing globstar ignores contents and leaves the directory open for exceptions" {
+  let rules = @sievepath.RuleSet::from_gitignore("dist/**\n!dist/keep.wasm\n").unwrap()
+  assert_eq(rules.should_enter_dir("dist"), Ok(true))
+  assert_eq(rules.is_ignored("dist/drop.wasm"), Ok(true))
+  let kept = rules.explain_detailed("dist/keep.wasm").unwrap()
+  assert_eq(kept.decision.verdict, @sievepath.Included)
+  assert_eq(kept.decision.effective_rule().unwrap().line, 2)
+  assert_eq(kept.blocked_negations.length(), 0)
+  assert_eq(rules.audit().error_count, 0)
+
+  let directory_excluded = @sievepath.RuleSet::from_gitignore(
+    "dist/\n!dist/sub/**\n",
+  ).unwrap()
+  let sub = directory_excluded
+    .explain_detailed("dist/sub", is_dir=true)
+    .unwrap()
+  assert_eq(sub.decision.verdict, @sievepath.Ignored)
+  assert_eq(sub.blocked_negations.length(), 0)
+  let descendant = directory_excluded.explain_detailed("dist/sub/file").unwrap()
+  assert_eq(descendant.blocked_negations.length(), 1)
+}
+
+///|
+test "nested exceptions require each descendant directory excluded by globstar to be reopened" {
+  let blocked = @sievepath.RuleSet::from_gitignore(
+    "pkg/**/dist/**\n!pkg/dist/sub/keep.wasm\n",
+  ).unwrap()
+  assert_eq(blocked.should_enter_dir("pkg/dist"), Ok(true))
+  assert_eq(blocked.should_enter_dir("pkg/dist/sub"), Ok(false))
+  assert_eq(blocked.is_ignored("pkg/dist/sub/keep.wasm"), Ok(true))
+
+  let reopened = @sievepath.RuleSet::from_gitignore(
+    "pkg/**/dist/**\n!pkg/dist/sub/\n!pkg/dist/sub/keep.wasm\n",
+  ).unwrap()
+  assert_eq(reopened.should_enter_dir("pkg/dist/sub"), Ok(true))
+  assert_eq(reopened.is_ignored("pkg/dist/sub/keep.wasm"), Ok(false))
+  assert_eq(reopened.is_ignored("pkg/dist/sub/drop.wasm"), Ok(true))
+  assert_eq(reopened.is_ignored("pkg/deep/dist/drop.wasm"), Ok(true))
+}
+
+///|
 test "flat mode supports dockerignore-style negation under ignored directories" {
   let opts = @sievepath.EvalOptions::new(prune_ignored_dirs=false)
   let rules = @sievepath.RuleSet::from_gitignore(

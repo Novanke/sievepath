@@ -6,7 +6,7 @@
 
 `sievepath` 在两个层级均采用**滚动布尔动态规划（Thompson NFA 状态前沿）**：
 - **段内匹配 `match_segment_atoms`**：状态数为 `|atoms| + 1`，每消费一个输入字符推进一次状态转移并执行一趟线性 `AnySeq`（`*`）$\varepsilon$-闭包。时间复杂度严格为 $O(|P_{\text{seg}}| \cdot |S|)$，额外空间为 $O(|P_{\text{seg}}|)$。
-- **路径段匹配 `match_path_segments`**：状态数为 `|pat_segs| + 1`，将 `GlobStar`（`**`）视为匹配 0 个或多个路径段的 $\varepsilon$-转移。时间复杂度严格为 $O(|P_{\text{segs}}| \cdot |T_{\text{segs}}| \cdot C_{\text{seg}})$。
+- **路径段匹配 `match_path_segments`**：状态数为 `|pat_segs| + 1`，将 `GlobStar`（`**`）视为匹配 0 个或多个路径段的 $\varepsilon$-转移。时间复杂度严格为 $O(|P_{\text{segs}}| \cdot |T_{\text{segs}}| \cdot C_{\text{seg}})$。默认忽略规则的匹配会为末尾的 `/**` 保留一个路径段，再用同一动态规划匹配前缀。因此 `dist/**` 只匹配目录下的条目，`dist` 本身仍可进入。
 
 编译期同时折叠连续 `*` 与连续 `**/**`，保持模式表示规范化且降低状态数。
 
@@ -14,8 +14,8 @@
 
 - **稳定深度级联**：`RuleSet::from_files` 对传入的多个规则文件按 `scope_dir` 深度升序进行稳定插入排序（根目录规则在前，深层子目录规则在后并拥有更高优先级；同深度保持调用方顺序）。
 - **作用域严格性**：目录 `a/b` 中的规则仅作用于严格子路径 `a/b/...`，不作用于目录 `a/b` 自身。
-- **父目录剪枝模式（`prune_ignored_dirs = true`，默认）**：按从外到内顺序先评估所有祖先目录（以 `is_dir = true`）。一旦某个祖先目录被最终裁定为 `Ignored`，立即短路返回 `BlockedByIgnoredParent`，这与 Git 遍历行为一致，同时允许文件树扫描器通过 `should_enter_dir` 安全跳过整棵子树。
-- **扁平模式（`prune_ignored_dirs = false`）**：按规则顺序统一评估目标及其祖先上的忽略规则，允许后续 `!` 否定规则直接放行已被忽略目录内的特定子文件（贴合 `.dockerignore` 及打包清单场景）。
+- **父目录剪枝模式（`prune_ignored_dirs = true`，默认）**。从外到内评估祖先目录（`is_dir = true`）。遇到被忽略的祖先时，返回 `BlockedByIgnoredParent`。筛选、详细解释和审计复用相同的规则匹配，兼容范围见 [README](../README.md#git-兼容范围与验证)。
+- **扁平模式（`prune_ignored_dirs = false`）**。按规则顺序统一评估目标及其祖先上的忽略规则，允许后续 `!` 否定规则直接放行已被忽略目录内的特定子文件，供打包清单等流程使用。
 
 ## 3. 静态规则审计（`audit.mbt`）
 

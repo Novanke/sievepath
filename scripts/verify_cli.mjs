@@ -94,7 +94,7 @@ try {
 
   // 6. diff 子命令（量化修改规则前后对真实目录的影响）
   const beforeFile = writeFile("rules/before.gitignore", "dist/\n*.log\n");
-  const afterFile = writeFile("rules/after.gitignore", "dist/*\n!dist/keep.wasm\n*.log\n*.gen.ts\n");
+  const afterFile = writeFile("rules/after.gitignore", "dist/**\n!dist/keep.wasm\n*.log\n*.gen.ts\n");
   const diffRes = runCli([
     "diff",
     "--before",

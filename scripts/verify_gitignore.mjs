@@ -1,0 +1,144 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
+const cli = path.resolve(
+  process.argv[2] ?? "_build/js/release/build/cmd/main/main.js",
+);
+assert.ok(fs.existsSync(cli), `CLI bundle not found at ${cli}`);
+
+const distFiles = [
+  "dist/drop.wasm",
+  "dist/keep.wasm",
+  "dist/sub/drop.wasm",
+  "dist/sub/keep.wasm",
+  "keep.wasm",
+];
+
+const cases = [
+  {
+    name: "ignore contents and keep a direct child",
+    rules: { ".gitignore": "dist/**\n!dist/keep.wasm\n" },
+    files: distFiles,
+    kept: ["dist/keep.wasm", "keep.wasm"],
+  },
+  {
+    name: "ignoring the parent blocks a direct child exception",
+    rules: { ".gitignore": "dist/\n!dist/keep.wasm\n" },
+    files: distFiles,
+    kept: ["keep.wasm"],
+  },
+  {
+    name: "a descendant directory can still block its child exception",
+    rules: { ".gitignore": "dist/**\n!dist/sub/keep.wasm\n" },
+    files: distFiles,
+    kept: ["keep.wasm"],
+  },
+  {
+    name: "reopen the descendant directory before keeping its child",
+    rules: { ".gitignore": "dist/**\n!dist/sub/\n!dist/sub/keep.wasm\n" },
+    files: distFiles,
+    kept: ["dist/sub/keep.wasm", "keep.wasm"],
+  },
+  {
+    name: "a middle globstar still spans zero or more segments",
+    rules: {
+      ".gitignore": "apps/**/dist/**\n!apps/dist/keep.wasm\n!apps/web/dist/keep.wasm\n",
+    },
+    files: [
+      "apps/dist/drop.wasm",
+      "apps/dist/keep.wasm",
+      "apps/web/dist/drop.wasm",
+      "apps/web/dist/keep.wasm",
+      "other/apps/dist/drop.wasm",
+    ],
+    kept: ["apps/dist/keep.wasm", "apps/web/dist/keep.wasm", "other/apps/dist/drop.wasm"],
+  },
+  {
+    name: "nested rules apply only within their scope and can override the root",
+    rules: {
+      ".gitignore": "keep.wasm\n",
+      "lib/.gitignore": "dist/**\n!dist/keep.wasm\n",
+    },
+    files: ["dist/drop.wasm", "dist/keep.wasm", "lib/dist/drop.wasm", "lib/dist/keep.wasm"],
+    kept: ["dist/drop.wasm", "lib/dist/keep.wasm"],
+  },
+  {
+    name: "a directory-only trailing globstar leaves direct files alone",
+    rules: { ".gitignore": "dist/**/\n" },
+    files: distFiles,
+    kept: ["dist/drop.wasm", "dist/keep.wasm", "keep.wasm"],
+  },
+];
+
+function run(command, args, acceptableStatus = [0]) {
+  const result = spawnSync(command, args, { encoding: "utf8" });
+  if (result.error) throw result.error;
+  assert.ok(
+    acceptableStatus.includes(result.status),
+    `${command} ${args.join(" ")} exited with ${result.status}\n${result.stderr}`,
+  );
+  return result;
+}
+
+function write(root, relative, content) {
+  const target = path.join(root, relative);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.writeFileSync(target, content, "utf8");
+}
+
+const version = run("git", ["--version"]).stdout.trim();
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sievepath-gitignore-"));
+try {
+  const emptyExcludes = path.join(tmp, "empty-excludes");
+  fs.writeFileSync(emptyExcludes, "");
+
+  for (const [i, fixture] of cases.entries()) {
+    const root = path.join(tmp, String(i));
+    fs.mkdirSync(root);
+    run("git", ["-C", root, "init", "--quiet", "--template="]);
+    for (const [file, content] of Object.entries(fixture.rules)) {
+      write(root, file, content);
+    }
+    for (const file of fixture.files) write(root, file, "fixture\n");
+
+    const result = JSON.parse(
+      run(process.execPath, [cli, "filter", root, "--json"]).stdout,
+    );
+    const included = new Set(result.included.map((entry) => entry.path));
+    const ignored = new Set(result.ignored.map((entry) => entry.path));
+
+    for (const file of fixture.files) {
+      const git = run(
+        "git",
+        [
+          "-C", root,
+          "-c", `core.excludesFile=${emptyExcludes}`,
+          "-c", "core.ignoreCase=false",
+          "check-ignore", "--no-index", "--quiet", "--", file,
+        ],
+        [0, 1],
+      );
+      const gitKeeps = git.status === 1;
+      const description = `${fixture.name}: ${file}`;
+      assert.equal(gitKeeps, fixture.kept.includes(file), `Unexpected Git result for ${description}`);
+      assert.equal(included.has(file), gitKeeps, `Filter differs from Git for ${description}`);
+      assert.equal(ignored.has(file), !gitKeeps, `Missing ignored entry for ${description}`);
+      const explanation = JSON.parse(
+        run(process.execPath, [cli, "explain", root, file, "--json"]).stdout,
+      );
+      assert.equal(
+        explanation.decision.verdict,
+        gitKeeps ? "included" : "ignored",
+        `Explanation differs from Git for ${description}`,
+      );
+    }
+  }
+
+  const total = cases.reduce((count, fixture) => count + fixture.files.length, 0);
+  console.log(`Git ignore parity passed for ${cases.length} scenarios and ${total} paths (${version}).`);
+} finally {
+  fs.rmSync(tmp, { recursive: true, force: true });
+}
