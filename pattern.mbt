@@ -137,21 +137,62 @@ fn is_all_whitespace(chars : Array[Char]) -> Bool {
 }
 
 ///|
-/// 将单个模式段（不含未转义 `/`）编译为词法单元序列。
+/// Find the closing bracket of a named POSIX class inside a bracket expression.
+fn posix_class_end(chars : Array[Char], start : Int32, end : Int32) -> Int32? {
+  if start + 1 >= end || chars[start + 1] != ':' {
+    return None
+  }
+  let mut cursor = start + 2
+  while cursor < end && chars[cursor] != ']' && chars[cursor] != '[' {
+    cursor = cursor + 1
+  }
+  if cursor < end &&
+    chars[cursor] == ']' &&
+    cursor > start + 2 &&
+    chars[cursor - 1] == ':' {
+    Some(cursor)
+  } else {
+    None
+  }
+}
+
+///|
+fn posix_class_items(name : String) -> Array[CharClassItem]? {
+  match name {
+    "alnum" => Some([Range('0', '9'), Range('A', 'Z'), Range('a', 'z')])
+    "alpha" => Some([Range('A', 'Z'), Range('a', 'z')])
+    "blank" => Some([Single(' '), Single('\t')])
+    "cntrl" => Some([Range('\u{0000}', '\u{001F}'), Single('\u{007F}')])
+    "digit" => Some([Range('0', '9')])
+    "graph" => Some([Range('!', '~')])
+    "lower" => Some([Range('a', 'z')])
+    "print" => Some([Range(' ', '~')])
+    "punct" =>
+      Some([Range('!', '/'), Range(':', '@'), Range('[', '`'), Range('{', '~')])
+    "space" => Some([Single('\t'), Single('\n'), Single('\r'), Single(' ')])
+    "upper" => Some([Range('A', 'Z')])
+    "xdigit" => Some([Range('0', '9'), Range('A', 'F'), Range('a', 'f')])
+    _ => None
+  }
+}
+
+///|
+/// 将单个模式段编译为词法单元序列。
 fn compile_segment_atoms(
   chars : Array[Char],
   start : Int32,
   end : Int32,
-  base_col : Int32,
-) -> Result[(Array[SegmentAtom], Bool), PatternError] {
+  gitignore~ : Bool,
+) -> Result[(Array[SegmentAtom], Bool, Bool), PatternError] {
   let atoms : Array[SegmentAtom] = []
   let mut has_bs_hint = false
+  let mut has_posix_class = false
   let mut i = start
   while i < end {
     let c = chars[i]
     if c == '\\' {
       if i + 1 >= end {
-        return Err(TrailingEscape(base_col + i))
+        return Err(TrailingEscape(i))
       }
       let next = chars[i + 1]
       if !is_glob_escapable(next) {
@@ -172,7 +213,7 @@ fn compile_segment_atoms(
       let class_start = i
       i = i + 1
       if i >= end {
-        return Err(UnclosedCharClass(base_col + class_start))
+        return Err(UnclosedCharClass(class_start))
       }
       let mut negated = false
       if chars[i] == '!' || chars[i] == '^' {
@@ -182,6 +223,7 @@ fn compile_segment_atoms(
       let items : Array[CharClassItem] = []
       let mut closed = false
       let mut first_in_class = true
+      let mut recognized = true
       while i < end {
         let ch = chars[i]
         if ch == ']' {
@@ -211,10 +253,27 @@ fn compile_segment_atoms(
           }
         }
         first_in_class = false
-        let item_start_pos = base_col + i
+        if gitignore && ch == '[' {
+          match posix_class_end(chars, i, end) {
+            Some(close) => {
+              let name = String::from_array(
+                chars.exact_view(start=i + 2, end=close - 1),
+              )
+              match posix_class_items(name) {
+                Some(members) => items.append(members)
+                None => recognized = false
+              }
+              has_posix_class = true
+              i = close + 1
+              continue
+            }
+            None => ()
+          }
+        }
+        let item_start_pos = i
         let first_char = if ch == '\\' {
           if i + 1 >= end {
-            return Err(TrailingEscape(base_col + i))
+            return Err(TrailingEscape(i))
           }
           let escaped = chars[i + 1]
           i = i + 2
@@ -228,7 +287,7 @@ fn compile_segment_atoms(
           i = i + 1 // 跳过 `-`
           let end_char = if chars[i] == '\\' {
             if i + 1 >= end {
-              return Err(TrailingEscape(base_col + i))
+              return Err(TrailingEscape(i))
             }
             let escaped = chars[i + 1]
             i = i + 2
@@ -247,18 +306,23 @@ fn compile_segment_atoms(
         }
       }
       if !closed {
-        return Err(UnclosedCharClass(base_col + class_start))
+        return Err(UnclosedCharClass(class_start))
       }
-      if items.is_empty() {
-        return Err(EmptyCharClass(base_col + class_start))
+      if !recognized {
+        // An unknown name makes the Git pattern match nothing, even if negated.
+        atoms.push(CharClass(false, []))
+      } else {
+        if items.is_empty() {
+          return Err(EmptyCharClass(class_start))
+        }
+        atoms.push(CharClass(negated, items))
       }
-      atoms.push(CharClass(negated, items))
     } else {
       atoms.push(Literal(c))
       i = i + 1
     }
   }
-  Ok((atoms, has_bs_hint))
+  Ok((atoms, has_bs_hint, has_posix_class))
 }
 
 ///|
@@ -267,6 +331,7 @@ fn render_pattern_segments(
   segments : Array[PatternSegment],
   anchored : Bool,
   dir_only : Bool,
+  posix_segments : Map[Int32, String],
 ) -> String {
   let buf = StringBuilder()
   if anchored {
@@ -275,6 +340,13 @@ fn render_pattern_segments(
   for idx = 0; idx < segments.length(); idx = idx + 1 {
     if idx > 0 {
       buf.write_char('/')
+    }
+    match posix_segments.get(idx) {
+      Some(source_segment) => {
+        buf.write_string(source_segment)
+        continue
+      }
+      None => ()
     }
     match segments[idx] {
       GlobStar => buf.write_string("**")
@@ -324,6 +396,17 @@ pub fn parse_ignore_line(
   source : RuleSource,
   scope_segments : Array[String],
 ) -> ParsedLine {
+  parse_rule_line(raw_line, id, source, scope_segments, gitignore=false)
+}
+
+///|
+fn parse_rule_line(
+  raw_line : String,
+  id : Int32,
+  source : RuleSource,
+  scope_segments : Array[String],
+  gitignore~ : Bool,
+) -> ParsedLine {
   let chars = strip_trailing_unescaped_spaces(raw_line)
   if chars.is_empty() || is_all_whitespace(chars) {
     return Blank
@@ -342,10 +425,15 @@ pub fn parse_ignore_line(
     return Invalid(source, EmptyPattern)
   }
 
-  // 检测并剥离末尾未转义的 `/`（目录限定）
   let mut end = chars.length()
   let mut dir_only = false
   while end > start && chars[end - 1] == '/' {
+    if gitignore {
+      // Git consumes only the final slash as the directory-only marker.
+      dir_only = true
+      end = end - 1
+      break
+    }
     let mut bs = 0
     let mut k = end - 2
     while k >= start && chars[k] == '\\' {
@@ -367,6 +455,9 @@ pub fn parse_ignore_line(
   while start < end && chars[start] == '/' {
     has_leading_slash = true
     start = start + 1
+    if gitignore {
+      break
+    }
   }
   if start >= end {
     return Invalid(source, EmptyPattern)
@@ -384,8 +475,22 @@ pub fn parse_ignore_line(
       if i + 1 >= end {
         return Invalid(source, TrailingEscape(i))
       }
+      if gitignore && !in_class && chars[i + 1] == '/' {
+        has_internal_slash = true
+        raw_ranges.push((seg_start, i))
+        seg_start = i + 2
+      }
       i = i + 2
       continue
+    }
+    if gitignore && in_class && c == '[' {
+      match posix_class_end(chars, i, end) {
+        Some(close) => {
+          i = close + 1
+          continue
+        }
+        None => ()
+      }
     }
     if !in_class && c == '[' {
       in_class = true
@@ -405,14 +510,14 @@ pub fn parse_ignore_line(
     }
     if !in_class && c == '/' {
       has_internal_slash = true
-      if i > seg_start {
+      if gitignore || i > seg_start {
         raw_ranges.push((seg_start, i))
       }
       seg_start = i + 1
     }
     i = i + 1
   }
-  if end > seg_start {
+  if gitignore || end > seg_start {
     raw_ranges.push((seg_start, end))
   }
   if raw_ranges.is_empty() {
@@ -420,6 +525,7 @@ pub fn parse_ignore_line(
   }
 
   let segments : Array[PatternSegment] = []
+  let posix_segments : Map[Int32, String] = Map([])
   let mut has_bs_hint = false
   for range in raw_ranges {
     let (s, e) = range
@@ -429,11 +535,17 @@ pub fn parse_ignore_line(
         segments.push(GlobStar)
       }
     } else {
-      match compile_segment_atoms(chars, s, e, 0) {
+      match compile_segment_atoms(chars, s, e, gitignore~) {
         Err(err) => return Invalid(source, err)
-        Ok((atoms, bs_hint)) => {
+        Ok((atoms, bs_hint, has_posix_class)) => {
           if bs_hint {
             has_bs_hint = true
+          }
+          if has_posix_class {
+            // Keep the named spelling instead of displaying expanded control bytes.
+            posix_segments[segments.length()] = String::from_array(
+              chars.exact_view(start=s, end=e),
+            )
           }
           segments.push(Segment(atoms))
         }
@@ -442,7 +554,9 @@ pub fn parse_ignore_line(
   }
 
   let anchored = has_leading_slash || has_internal_slash
-  let normalized_pattern = render_pattern_segments(segments, anchored, dir_only)
+  let normalized_pattern = render_pattern_segments(
+    segments, anchored, dir_only, posix_segments,
+  )
   Rule({
     id,
     source,

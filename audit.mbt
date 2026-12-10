@@ -91,6 +91,9 @@ fn literal_segment_text(seg : PatternSegment) -> String? {
   match seg {
     GlobStar => None
     Segment(atoms) => {
+      if atoms.is_empty() {
+        return None
+      }
       let buf = StringBuilder()
       for atom in atoms {
         match atom {

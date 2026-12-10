@@ -86,6 +86,29 @@ const cases = [
     files: ["# comment", "marked.log", "\uFEFFmarked.log"],
     kept: ["# comment", "marked.log"],
   },
+  {
+    name: "POSIX bracket classes match ASCII names without swallowing brackets",
+    rules: {
+      ".gitignore": "release-[[:digit:]].zip\nlogs/[![:digit:]].log\ncache/[x[:xdigit:]].tmp\nbad-[![:unknown:]x].tmp\n",
+    },
+    files: [
+      "release-7.zip", "release-d].zip", "logs/7.log", "logs/q.log",
+      "cache/F.tmp", "cache/g.tmp", "cache/x.tmp", "bad-q.tmp",
+    ],
+    kept: ["release-d].zip", "logs/7.log", "cache/g.tmp", "bad-q.tmp"],
+  },
+  {
+    name: "repeated separators in rules do not exclude ordinary directories or files",
+    rules: { ".gitignore": "dist//keep.wasm\n//dist/public.wasm\ndist/sub//\n" },
+    files: ["dist/keep.wasm", "dist/public.wasm", "dist/sub/keep.wasm"],
+    kept: ["dist/keep.wasm", "dist/public.wasm", "dist/sub/keep.wasm"],
+  },
+  {
+    name: "an escaped interior slash still separates path segments",
+    rules: { ".gitignore": "dist\\/drop.wasm\n\\/dist/keep.wasm\n" },
+    files: ["dist/drop.wasm", "dist/keep.wasm", "src/dist/drop.wasm"],
+    kept: ["dist/keep.wasm", "src/dist/drop.wasm"],
+  },
 ];
 
 function run(command, args, acceptableStatus = [0]) {

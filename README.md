@@ -26,7 +26,7 @@
 在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
 
 ```sh
-moon add Novanke/sievepath@0.1.3
+moon add Novanke/sievepath@0.1.4
 ```
 
 在需要使用的包的 `moon.pkg` 中导入：
@@ -118,22 +118,24 @@ node _build/js/release/build/cmd/main/main.js diff --before old.gitignore --afte
 
 默认模式以 [Git 2.54.0 的 gitignore 手册](https://git-scm.com/docs/gitignore/2.54.0) 为语义基准，面向工作目录树内的普通文件与目录。在规范化相对路径上，目标是使目录级 `.gitignore` 的作用域、顺序覆盖、否定规则、目录专用规则、父目录剪枝及独立 `**` 路径段的判定与 Git 一致。
 
-验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，比较 CLI `filter` 和 `explain` 的结果。`0.1.3` 已在 Git for Windows `2.54.0.windows.1` 对照验证 9 个目录场景、42 条路径，覆盖尾部 `/**`、嵌套父目录反选、子目录规则覆盖，以及含 UTF-8 BOM 和 CRLF 的规则文件。CI 使用运行器上的 Git 继续执行这些用例，并在日志中记录版本。
+验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。`0.1.4` 已在 Git for Windows `2.54.0.windows.1` 对照验证 12 个目录场景、56 条路径，覆盖尾部 `/**`、嵌套父目录反选、子目录规则覆盖、UTF-8 BOM 和 CRLF、POSIX 命名字符类，以及规则中的重复与转义斜杠。CI 使用运行器上的 Git 继续执行这些用例，并在日志中记录版本。
 
-Git 索引和跟踪状态、`.git/info/exclude`、`core.excludesFile`、平台路径编码及符号链接行为均在对照范围之外。解释格式、静态审计与变更对比由 SievePath 自行定义。通用 `glob_match(...)` 与 `--flat` 保持原有语义，Docker 的完整规则行为也在本次对照范围之外。
+Git 索引和跟踪状态、`.git/info/exclude`、`core.excludesFile`、平台路径编码及符号链接行为均在对照范围之外。SievePath 对 `?` 和普通字符类按 Unicode 标量匹配，Git 按字节匹配，因此含非 ASCII 字符的文件名仍可能得出不同结果。解释格式、静态审计与变更对比由 SievePath 自行定义。通用 `glob_match(...)` 与 `--flat` 保持原有语义，Docker 的完整规则行为也在本次对照范围之外。
 
 UTF-8 规则文件支持 LF 和 CRLF 换行。每份规则文件开头的一个 BOM 会在解析前去掉，后续的 U+FEFF 仍按字面字符处理。规则来源的行号与文件一致。
 
 以下根目录 `.gitignore` 规则只放行 `dist` 下的指定文件。
 
-@@@gitignore
+```gitignore
 dist/**
 !dist/keep.wasm
-@@@
+```
 
 - `dist/**` 匹配 `dist` 内的条目，遍历器仍会进入 `dist`。`dist/keep.wasm` 被保留，`dist/drop.wasm` 被忽略。
 - 如果改用 `dist/`，目录本身被忽略，`!dist/keep.wasm` 会被父目录剪枝阻断。
 - 如果目标是 `dist/sub/keep.wasm`，`dist/**` 也会忽略其父目录 `dist/sub`。应先加 `!dist/sub/`，再加 `!dist/sub/keep.wasm`。
+
+默认模式下，`release-[[:digit:]].zip` 会忽略 `release-7.zip`，保留 `release-d].zip`。规则中的 `dist//keep.wasm` 也会保留正常路径 `dist/keep.wasm`，因为重复分隔符保留在规则中。
 
 构建 JS 版本后运行 `node scripts/verify_gitignore.mjs`，即可用真实目录和 Git 重现上述差异。
 

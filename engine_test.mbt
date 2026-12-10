@@ -133,3 +133,43 @@ test "a BOM-only file is empty and a second BOM is literal" {
   assert_eq(rules.is_ignored("\u{FEFF}literal"), Ok(true))
   assert_eq(@sievepath.glob_match("\u{FEFF}literal", "literal"), Ok(false))
 }
+
+///|
+test "Git rules match named bracket classes as one character" {
+  let rules = @sievepath.RuleSet::from_gitignore(
+    "release-[[:digit:]].zip\nlogs/[![:digit:]].log\ncache/[x[:xdigit:]].tmp\n",
+  ).unwrap()
+  assert_eq(rules.parse_issues.length(), 0)
+  assert_eq(rules.is_ignored("release-7.zip"), Ok(true))
+  assert_eq(rules.is_ignored("release-d].zip"), Ok(false))
+  assert_eq(rules.is_ignored("logs/q.log"), Ok(true))
+  assert_eq(rules.is_ignored("logs/7.log"), Ok(false))
+  assert_eq(rules.is_ignored("cache/F.tmp"), Ok(true))
+  assert_eq(rules.is_ignored("cache/x.tmp"), Ok(true))
+  assert_eq(rules.is_ignored("cache/g.tmp"), Ok(false))
+  let decision = rules.explain("release-7.zip").unwrap()
+  assert_eq(
+    decision.effective_rule().unwrap().raw_line,
+    "release-[[:digit:]].zip",
+  )
+
+  let unknown = @sievepath.RuleSet::from_gitignore("[![:unknown:]x].txt\n").unwrap()
+  assert_eq(unknown.is_ignored("q.txt"), Ok(false))
+  assert_eq(unknown.is_ignored("x.txt"), Ok(false))
+}
+
+///|
+test "Git rules preserve significant slash spelling while generic glob normalizes it" {
+  let rules = @sievepath.RuleSet::from_gitignore(
+    "dist//keep.wasm\n//dist/public.wasm\ndist/sub//\ndist\\/drop.wasm\n\\/dist/also-keep.wasm\n",
+  ).unwrap()
+  assert_eq(rules.is_ignored("dist/keep.wasm"), Ok(false))
+  assert_eq(rules.is_ignored("dist/public.wasm"), Ok(false))
+  assert_eq(rules.is_ignored("dist/sub/keep.wasm"), Ok(false))
+  assert_eq(rules.is_ignored("dist/drop.wasm"), Ok(true))
+  assert_eq(rules.is_ignored("dist/also-keep.wasm"), Ok(false))
+  assert_eq(
+    @sievepath.glob_match("dist//keep.wasm", "dist/keep.wasm"),
+    Ok(true),
+  )
+}

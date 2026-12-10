@@ -109,7 +109,14 @@ pub fn RuleSet::from_files(
         line_idx + 1,
         raw_line,
       )
-      match parse_ignore_line(raw_line, next_id, src, scope_segs) {
+      match
+        parse_rule_line(
+          raw_line,
+          next_id,
+          src,
+          scope_segs,
+          gitignore=options.prune_ignored_dirs,
+        ) {
         Blank | Comment => ()
         Rule(compiled) => {
           rules.push(compiled)
