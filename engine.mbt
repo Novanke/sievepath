@@ -47,11 +47,13 @@ pub struct PathDecision {
 }
 
 ///|
-/// 按 `\n` 切分规则文本行。
+/// 跳过文件开头的 UTF-8 BOM，再按 `\n` 切分规则文本行。
 fn split_lines(content : String) -> Array[String] {
   let lines : Array[String] = []
   let buf = StringBuilder()
-  for c in content {
+  // BOM 属于文件编码。后续出现的 U+FEFF 仍是规则内容。
+  let text = content.strip_prefix("\u{FEFF}").unwrap_or(content.exact_view())
+  for c in text {
     if c == '\n' {
       lines.push(buf.to_string())
       buf.reset()

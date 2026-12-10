@@ -99,3 +99,37 @@ test "parse_issues records syntax errors without breaking valid rules" {
   assert_eq(rules.is_ignored("app.log"), Ok(true))
   assert_eq(rules.is_ignored("build/out.wasm"), Ok(true))
 }
+
+///|
+test "each UTF-8 rule file skips its leading BOM and retains line numbers" {
+  let root = @sievepath.RuleFileInput::new(
+    ".gitignore", "", "\u{FEFF}*.log\r\n\u{FEFF}literal.tmp\r\nbad[\r\n",
+  )
+  let child = @sievepath.RuleFileInput::new(
+    "docs/.gitignore", "docs", "\u{FEFF}!keep.log\r\n",
+  )
+  let rules = @sievepath.RuleSet::from_files([root, child]).unwrap()
+  assert_eq(rules.is_ignored("debug.log"), Ok(true))
+  assert_eq(rules.is_ignored("docs/debug.log"), Ok(true))
+  let kept = rules.explain("docs/keep.log").unwrap()
+  assert_eq(kept.verdict, @sievepath.Included)
+  let source = kept.effective_rule().unwrap()
+  assert_eq(source.file, "docs/.gitignore")
+  assert_eq(source.line, 1)
+  assert_eq(source.raw_line, "!keep.log\r")
+  assert_eq(rules.is_ignored("literal.tmp"), Ok(false))
+  assert_eq(rules.is_ignored("\u{FEFF}literal.tmp"), Ok(true))
+  assert_eq(rules.parse_issues.length(), 1)
+  assert_eq(rules.parse_issues[0].source.line, 3)
+}
+
+///|
+test "a BOM-only file is empty and a second BOM is literal" {
+  let empty = @sievepath.RuleSet::from_gitignore("\u{FEFF}").unwrap()
+  assert_eq(empty.rules.length(), 0)
+  assert_eq(empty.parse_issues.length(), 0)
+  let rules = @sievepath.RuleSet::from_gitignore("\u{FEFF}\u{FEFF}literal").unwrap()
+  assert_eq(rules.is_ignored("literal"), Ok(false))
+  assert_eq(rules.is_ignored("\u{FEFF}literal"), Ok(true))
+  assert_eq(@sievepath.glob_match("\u{FEFF}literal", "literal"), Ok(false))
+}

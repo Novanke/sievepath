@@ -71,6 +71,21 @@ const cases = [
     files: distFiles,
     kept: ["dist/drop.wasm", "dist/keep.wasm", "keep.wasm"],
   },
+  {
+    name: "UTF-8 BOM and CRLF on both root and nested rule files",
+    rules: {
+      ".gitignore": "\uFEFF*.log\r\n",
+      "docs/.gitignore": "\uFEFF!keep.log\r\n",
+    },
+    files: ["app.log", "keep.log", "docs/app.log", "docs/keep.log", "docs/readme.md"],
+    kept: ["docs/keep.log", "docs/readme.md"],
+  },
+  {
+    name: "BOM before a first-line comment, literal U+FEFF on the next line",
+    rules: { ".gitignore": "\uFEFF# comment\n\uFEFFmarked.log\n" },
+    files: ["# comment", "marked.log", "\uFEFFmarked.log"],
+    kept: ["# comment", "marked.log"],
+  },
 ];
 
 function run(command, args, acceptableStatus = [0]) {
