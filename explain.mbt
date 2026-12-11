@@ -78,11 +78,16 @@ pub fn RuleSet::filter_entries(
   let included : Array[PathDecision] = []
   let ignored : Array[PathDecision] = []
   let invalid_paths : Array[(String, PathError)] = []
+  let parents = if self.options.prune_ignored_dirs && entries.length() > 1 {
+    Some(Map([]))
+  } else {
+    None
+  }
   for entry in entries {
     match self.options.normalize_entry(entry.path, is_dir=entry.is_dir) {
       Err(err) => invalid_paths.push((entry.path, err))
       Ok(norm) => {
-        let decision = self.evaluate_normalized(norm)
+        let decision = self.evaluate_with_parents(norm, parents)
         match decision.verdict {
           Included => included.push(decision)
           Ignored => ignored.push(decision)

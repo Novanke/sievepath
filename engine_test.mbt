@@ -236,3 +236,61 @@ test "POSIX path options preserve backslashes in entries and rule scopes" {
   )
   assert_eq(@sievepath.glob_match("box/item.txt", "box\\item.txt"), Ok(true))
 }
+
+///|
+test "batch pruning agrees with individual decisions and owns each trace" {
+  let entries = [
+    @sievepath.PathEntry::new("cache/deep/one.txt"),
+    @sievepath.PathEntry::new("cache/deep/two.txt"),
+    @sievepath.PathEntry::new("cache", is_dir=true),
+    @sievepath.PathEntry::new("CACHE/deep/one.txt"),
+    @sievepath.PathEntry::new("cache/deep/one.txt"),
+    @sievepath.PathEntry::new("modules/🦊/keep.log"),
+    @sievepath.PathEntry::new("modules/🦊/drop.log"),
+    @sievepath.PathEntry::new("modules/🦊/"),
+    @sievepath.PathEntry::new("literal\\name/keep.log"),
+    @sievepath.PathEntry::new("../bad"),
+  ]
+  let root = @sievepath.RuleFileInput::new(
+    ".gitignore", "", "cache/\n!cache/\ncache/\n*.log\n",
+  )
+  let nested = @sievepath.RuleFileInput::new(
+    "modules/🦊/.gitignore", "modules/🦊", "!keep.log\n",
+  )
+  let literal = @sievepath.RuleFileInput::new(
+    "literal\\name/.gitignore", "literal\\name", "!keep.log\n",
+  )
+  for prune in [true, false] {
+    let options = @sievepath.EvalOptions::new(
+      prune_ignored_dirs=prune,
+      case_sensitive=false,
+    ).with_posix_paths()
+    let rules = @sievepath.RuleSet::from_files(
+      [root, nested, literal],
+      options~,
+    ).unwrap()
+    let report = rules.filter_entries(entries)
+    let included = []
+    let ignored = []
+    let invalid = []
+    for entry in entries {
+      match rules.explain(entry.path, is_dir=entry.is_dir) {
+        Ok(decision) =>
+          if decision.verdict == @sievepath.Included {
+            included.push(decision)
+          } else {
+            ignored.push(decision)
+          }
+        Err(err) => invalid.push((entry.path, err))
+      }
+    }
+    assert_eq(report.included, included)
+    assert_eq(report.ignored, ignored)
+    assert_eq(report.invalid_paths, invalid)
+    assert_eq(report.ignored[0].trace.length(), if prune { 3 } else { 2 })
+    report.ignored[0].trace.clear()
+    assert_eq(report.ignored[1].trace, ignored[1].trace)
+    assert_eq(report.ignored[2].trace, ignored[2].trace)
+    assert_eq(rules.filter_entries(entries).ignored, ignored)
+  }
+}

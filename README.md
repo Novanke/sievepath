@@ -26,7 +26,7 @@
 在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
 
 ```sh
-moon add Novanke/sievepath@0.1.6
+moon add Novanke/sievepath@0.1.7
 ```
 
 在需要使用的包的 `moon.pkg` 中导入：
@@ -167,6 +167,8 @@ moon run examples/impact_sdk --target js --release --deny-warn
 node scripts/verify_cli.mjs
 node scripts/verify_gitignore.mjs
 ```
+
+批量筛选在同一批次内复用父目录的剪枝判定。可用两个版本的 JS 构建产物运行 `node scripts/benchmark_filter.mjs <before.js> <after.js>`，在真实临时目录中同时验证输出一致性并测量耗时和峰值内存。 [实测记录](docs/architecture.md#5-批量筛选实测)
 
 ---
 

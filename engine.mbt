@@ -248,34 +248,113 @@ fn RuleSet::eval_flat_mode(
 }
 
 ///|
+priv struct DirectoryBlock {
+  reason : DecisionReason
+  trace : Array[TraceStep]
+}
+
+///|
+fn directory_block(
+  path : String,
+  verdict : Verdict,
+  reason : DecisionReason,
+  trace : Array[TraceStep],
+) -> DirectoryBlock? {
+  if verdict == Included {
+    return None
+  }
+  let reason = match reason {
+    MatchedRule(id, source, _) => BlockedByIgnoredParent(path, id, source)
+    _ => reason
+  }
+  Some({ reason, trace, })
+}
+
+///|
+fn RuleSet::find_directory_block(
+  self : RuleSet,
+  target : NormalizedPath,
+  parents : Map[String, DirectoryBlock?]?,
+) -> DirectoryBlock? {
+  let mut parent_key = ""
+  if parents is Some(cache) {
+    // On a hit, no ancestor paths or rule matches need to be reconstructed.
+    match target.canonical.rev_split_once("/") {
+      None => return None
+      Some((parent, _)) => parent_key = parent.to_owned()
+    }
+    if cache.get(parent_key) is Some(block) {
+      return block
+    }
+  }
+  for ancestor in target.ancestors() {
+    if parents is Some(cache) && cache.get(ancestor.canonical) is Some(saved) {
+      if saved is Some(_) {
+        cache[parent_key] = saved
+        return saved
+      }
+      continue
+    }
+    let (verdict, reason, trace) = self.eval_single_target(ancestor)
+    let block = directory_block(ancestor.canonical, verdict, reason, trace)
+    if parents is Some(cache) {
+      cache[ancestor.canonical] = block
+    }
+    if block is Some(_) {
+      if parents is Some(cache) {
+        cache[parent_key] = block
+      }
+      return block
+    }
+  }
+  None
+}
+
+///|
+fn RuleSet::evaluate_with_parents(
+  self : RuleSet,
+  target : NormalizedPath,
+  parents : Map[String, DirectoryBlock?]?,
+) -> PathDecision {
+  if !self.options.prune_ignored_dirs {
+    return self.eval_flat_mode(target)
+  }
+  if self.find_directory_block(target, parents) is Some(block) {
+    if target.is_dir && parents is Some(cache) {
+      cache[target.canonical] = Some(block)
+    }
+    return {
+      path: target.canonical,
+      is_dir: target.is_dir,
+      verdict: Ignored,
+      reason: block.reason,
+      // Keep sibling decisions independent for callers that edit traces.
+      trace: if parents is Some(_) {
+        block.trace.copy()
+      } else {
+        block.trace
+      },
+    }
+  }
+  let (verdict, reason, trace) = self.eval_single_target(target)
+  if target.is_dir && parents is Some(cache) {
+    cache[target.canonical] = directory_block(
+      target.canonical,
+      verdict,
+      reason,
+      trace,
+    )
+  }
+  { path: target.canonical, is_dir: target.is_dir, verdict, reason, trace, }
+}
+
+///|
 /// 对已规范化的路径执行完整求值并产出带归因链的 `PathDecision`。
 pub fn RuleSet::evaluate_normalized(
   self : RuleSet,
   target : NormalizedPath,
 ) -> PathDecision {
-  if !self.options.prune_ignored_dirs {
-    return self.eval_flat_mode(target)
-  }
-  let ancestors = target.ancestors()
-  for anc in ancestors {
-    let (anc_verdict, anc_reason, anc_trace) = self.eval_single_target(anc)
-    if anc_verdict == Ignored {
-      let blocked_reason = match anc_reason {
-        MatchedRule(rid, rsrc, _) =>
-          BlockedByIgnoredParent(anc.canonical, rid, rsrc)
-        _ => anc_reason
-      }
-      return {
-        path: target.canonical,
-        is_dir: target.is_dir,
-        verdict: Ignored,
-        reason: blocked_reason,
-        trace: anc_trace,
-      }
-    }
-  }
-  let (verdict, reason, trace) = self.eval_single_target(target)
-  { path: target.canonical, is_dir: target.is_dir, verdict, reason, trace, }
+  self.evaluate_with_parents(target, None)
 }
 
 ///|
