@@ -109,7 +109,43 @@ const cases = [
     files: ["dist/drop.wasm", "dist/keep.wasm", "src/dist/drop.wasm"],
     kept: ["dist/keep.wasm", "src/dist/drop.wasm"],
   },
+  {
+    name: "question marks count UTF-8 bytes across ASCII, accented, CJK and supplementary names",
+    rules: { ".gitignore": "one/?.log\ntwo/??.log\nthree/???.log\nfour/????.log\n" },
+    files: [
+      "one/a.log", "one/é.log", "one/测.log", "two/é.log", "two/测.log",
+      "three/测.log", "three/🦊.log", "four/🦊.log", "four/测.log",
+    ],
+    kept: ["one/é.log", "one/测.log", "two/测.log", "three/🦊.log", "four/测.log"],
+  },
+  {
+    name: "UTF-8 byte classes and Unicode literals coexist with directory scopes",
+    rules: {
+      ".gitignore": "single/[é].log\ndouble/[é][é].log\n否定/[!0-9][!0-9].log\n日志/测?.tmp\n",
+      "日志/.gitignore": "!测a.tmp\n",
+    },
+    files: [
+      "single/é.log", "single/e.log", "double/é.log", "double/ee.log",
+      "否定/é.log", "否定/15.log", "日志/测a.tmp", "日志/测b.tmp", "日志/测é.tmp",
+    ],
+    kept: ["single/é.log", "single/e.log", "double/ee.log", "否定/15.log", "日志/测a.tmp", "日志/测é.tmp"],
+  },
 ];
+
+if (process.platform !== "win32") {
+  cases.push({
+    name: "a literal tab in file and directory names survives the CLI scan",
+    rules: {
+      ".gitignore": "*.log\n",
+      "logs\tdaily/.gitignore": "!keep.log\n",
+    },
+    files: [
+      "keep\tname.txt", "logs\tdaily/keep.log", "logs\tdaily/drop.log",
+      "logs\tother/keep.log",
+    ],
+    kept: ["keep\tname.txt", "logs\tdaily/keep.log"],
+  });
+}
 
 function run(command, args, acceptableStatus = [0]) {
   const result = spawnSync(command, args, { encoding: "utf8" });

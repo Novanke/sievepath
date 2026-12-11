@@ -59,8 +59,35 @@ pub fn match_segment_atoms(
   text : String,
   case_sensitive~ : Bool = true,
 ) -> Bool {
+  match_segment_in_mode(atoms, text, case_sensitive~, gitignore=false)
+}
+
+///|
+fn has_non_ascii(text : String) -> Bool {
+  text.iter().any(c => c > '\u{007F}')
+}
+
+///|
+/// Keep each UTF-8 byte as one matching unit in the shared automaton.
+fn utf8_matching_units(text : String) -> Iter[Char] {
+  @utf8.encode(text.exact_view())
+  .iter()
+  .map(b => Int32::unsafe_to_char(b.to_int()))
+}
+
+///|
+fn match_segment_in_mode(
+  atoms : Array[SegmentAtom],
+  text : String,
+  case_sensitive~ : Bool,
+  gitignore~ : Bool,
+) -> Bool {
   let m = atoms.length()
-  let chars = text.to_array()
+  let chars = if gitignore && has_non_ascii(text) {
+    utf8_matching_units(text)
+  } else {
+    text.iter()
+  }
   let mut dp = Array::make(m + 1, false)
   dp[0] = true
   for j = 0; j < m; j = j + 1 {
@@ -105,7 +132,12 @@ pub fn match_path_segments(
   path_segs : Array[String],
   case_sensitive~ : Bool = true,
 ) -> Bool {
-  match_path_segment_view(pat_segs, path_segs.exact_view(), case_sensitive~)
+  match_path_segment_view(
+    pat_segs,
+    path_segs.exact_view(),
+    case_sensitive~,
+    gitignore=false,
+  )
 }
 
 ///|
@@ -113,6 +145,7 @@ fn match_path_segment_view(
   pat_segs : Array[PatternSegment],
   path_segs : ArrayView[String],
   case_sensitive~ : Bool,
+  gitignore~ : Bool,
 ) -> Bool {
   let m = pat_segs.length()
   let mut dp = Array::make(m + 1, false)
@@ -131,7 +164,7 @@ fn match_path_segment_view(
       match pat_segs[j] {
         GlobStar => next[j] = true
         Segment(atoms) =>
-          if match_segment_atoms(atoms, seg, case_sensitive~) {
+          if match_segment_in_mode(atoms, seg, case_sensitive~, gitignore~) {
             next[j + 1] = true
           }
       }
@@ -166,31 +199,47 @@ fn CompiledRule::match_relative(
   if self.dir_only && !rel_path.is_dir {
     return false
   }
+  let pattern = if gitignore {
+    self.git_byte_segments.unwrap_or(self.segments)
+  } else {
+    self.segments
+  }
   if self.anchored {
     let path_segments = rel_path.segments
-    if gitignore && self.segments.last() == Some(GlobStar) {
+    if gitignore && pattern.last() == Some(GlobStar) {
       if path_segments.is_empty() {
         return false
       }
       // 为末尾的 `/**` 保留一个路径段，其余段仍按原有 Glob 规则匹配。
       return match_path_segment_view(
-        self.segments,
+        pattern,
         path_segments.exact_view(end=path_segments.length() - 1),
         case_sensitive~,
+        gitignore~,
       )
     }
-    return match_path_segments(self.segments, path_segments, case_sensitive~)
+    return match_path_segment_view(
+      pattern,
+      path_segments.exact_view(),
+      case_sensitive~,
+      gitignore~,
+    )
   }
-  if self.segments.length() == 1 {
-    match self.segments[0] {
+  if pattern.length() == 1 {
+    match pattern[0] {
       GlobStar => true
       Segment(atoms) => {
         let last = rel_path.segments[rel_path.segments.length() - 1]
-        match_segment_atoms(atoms, last, case_sensitive~)
+        match_segment_in_mode(atoms, last, case_sensitive~, gitignore~)
       }
     }
   } else {
-    match_path_segments(self.segments, rel_path.segments, case_sensitive~)
+    match_path_segment_view(
+      pattern,
+      rel_path.segments.exact_view(),
+      case_sensitive~,
+      gitignore~,
+    )
   }
 }
 

@@ -38,25 +38,23 @@ extern "js" fn host_is_dir(path : String) -> Bool =
   #| }
 
 ///|
-/// 递归遍历真实目录（跳过 `.git`，按字典序稳定排序），返回编码后的条目数组：
-/// - `D\t<rel_posix>`：子目录
-/// - `F\t<rel_posix>`：普通文件
-/// - `R\t<scope_dir>\t<rel_posix>\t<abs_path>`：匹配 `ignore_name` 的规则文件
-/// 若根目录不可读则返回单元素 `ERR\t<message>`。
+/// 返回固定字段的扫描记录，路径以完整字符串跨越宿主边界。
+/// D/F 记录包含相对路径，R 记录包含作用域、相对路径和绝对路径。
+/// 失败时返回一条带诊断信息的 ERR 记录。
 extern "js" fn host_scan_dir(
   root : String,
   ignore_name : String,
-) -> FixedArray[String] =
+) -> FixedArray[FixedArray[String]] =
   #| (root, ignoreName) => {
   #|   const fs = require("node:fs");
   #|   const path = require("node:path");
   #|   const out = [];
   #|   try {
   #|     if (!fs.statSync(root).isDirectory()) {
-  #|       return ["ERR\tnot a directory: " + root];
+  #|       return [["ERR", "not a directory: " + root]];
   #|     }
   #|   } catch (e) {
-  #|     return ["ERR\t" + (e && e.message ? e.message : String(e))];
+  #|     return [["ERR", e && e.message ? e.message : String(e)]];
   #|   }
   #|   function walk(absDir, relPrefix) {
   #|     const entries = fs.readdirSync(absDir, { withFileTypes: true });
@@ -66,20 +64,20 @@ extern "js" fn host_scan_dir(
   #|       const rel = relPrefix === "" ? ent.name : relPrefix + "/" + ent.name;
   #|       const full = path.join(absDir, ent.name);
   #|       if (ent.isDirectory()) {
-  #|         out.push("D\t" + rel);
+  #|         out.push(["D", rel]);
   #|         walk(full, rel);
   #|       } else if (ent.isFile()) {
   #|         if (ignoreName !== "" && ent.name === ignoreName) {
-  #|           out.push("R\t" + relPrefix + "\t" + rel + "\t" + full);
+  #|           out.push(["R", relPrefix, rel, full]);
   #|         }
-  #|         out.push("F\t" + rel);
+  #|         out.push(["F", rel]);
   #|       }
   #|     }
   #|   }
   #|   try {
   #|     walk(root, "");
   #|   } catch (e) {
-  #|     return ["ERR\t" + (e && e.message ? e.message : String(e))];
+  #|     return [["ERR", e && e.message ? e.message : String(e)]];
   #|   }
   #|   return out;
   #| }

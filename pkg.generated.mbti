@@ -86,6 +86,7 @@ pub struct CompiledRule {
   normalized_pattern : String
   segments : Array[PatternSegment]
   has_backslash_hint : Bool
+  // private fields
 }
 pub fn CompiledRule::matches(Self, NormalizedPath, case_sensitive? : Bool) -> Bool
 pub fn CompiledRule::matches_relative(Self, NormalizedPath, case_sensitive? : Bool) -> Bool

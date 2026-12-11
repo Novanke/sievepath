@@ -173,3 +173,36 @@ test "Git rules preserve significant slash spelling while generic glob normalize
     Ok(true),
   )
 }
+
+///|
+test "Git ignore wildcard consumes UTF-8 bytes and generic glob consumes scalars" {
+  let text = "one/?.log\ntwo/??.log\nthree/???.log\nfour/????.log\n"
+  let rules = @sievepath.RuleSet::from_gitignore(text).unwrap()
+  assert_eq(rules.is_ignored("one/a.log"), Ok(true))
+  assert_eq(rules.is_ignored("one/测.log"), Ok(false))
+  assert_eq(rules.is_ignored("two/é.log"), Ok(true))
+  assert_eq(rules.is_ignored("three/测.log"), Ok(true))
+  assert_eq(rules.is_ignored("four/🦊.log"), Ok(true))
+  assert_eq(@sievepath.glob_match("one/?.log", "one/测.log"), Ok(true))
+  let flat = @sievepath.RuleSet::from_gitignore(
+    text,
+    options=@sievepath.EvalOptions::new(prune_ignored_dirs=false),
+  ).unwrap()
+  assert_eq(flat.is_ignored("one/测.log"), Ok(true))
+}
+
+///|
+test "Git byte classes keep literal Unicode patterns and explanation readable" {
+  let rules = @sievepath.RuleSet::from_gitignore(
+    "single/[é].log\ndouble/[é][é].log\n否定/[!0-9][!0-9].log\n日志/测?.tmp\n",
+  ).unwrap()
+  assert_eq(rules.is_ignored("single/é.log"), Ok(false))
+  assert_eq(rules.is_ignored("double/é.log"), Ok(true))
+  assert_eq(rules.is_ignored("否定/é.log"), Ok(true))
+  assert_eq(rules.is_ignored("否定/15.log"), Ok(false))
+  assert_eq(rules.is_ignored("日志/测a.tmp"), Ok(true))
+  assert_eq(rules.is_ignored("日志/测é.tmp"), Ok(false))
+  let decision = rules.explain("日志/测a.tmp").unwrap()
+  assert_eq(decision.effective_rule().unwrap().raw_line, "日志/测?.tmp")
+  assert_eq(rules.rules[3].normalized_pattern, "/日志/测?.tmp")
+}

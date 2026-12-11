@@ -1,20 +1,4 @@
 ///|
-fn split_tab(line : String) -> Array[String] {
-  let parts : Array[String] = []
-  let buf = StringBuilder()
-  for c in line {
-    if c == '\t' {
-      parts.push(buf.to_string())
-      buf.reset()
-    } else {
-      buf.write_char(c)
-    }
-  }
-  parts.push(buf.to_string())
-  parts
-}
-
-///|
 fn read_text_file(path : String) -> Result[String, String] {
   let raw = host_read_file(path)
   if raw.has_prefix("OK:") {
@@ -48,19 +32,15 @@ fn scan_real_dir(
   ignore_name : String,
 ) -> Result[ScannedDir, String] {
   let raw_items = host_scan_dir(root, ignore_name)
-  if raw_items.length() == 1 && raw_items[0].has_prefix("ERR\t") {
-    let parts = split_tab(raw_items[0])
-    let msg = if parts.length() > 1 { parts[1] } else { "scan failed" }
-    return Err(msg)
-  }
   let entries : Array[@sieve.PathEntry] = []
   let rule_files : Array[@sieve.RuleFileInput] = []
-  for item in raw_items {
-    let parts = split_tab(item)
+  for parts in raw_items {
     if parts.is_empty() {
       continue
     }
-    if parts[0] == "D" && parts.length() >= 2 {
+    if parts[0] == "ERR" && parts.length() >= 2 {
+      return Err(parts[1])
+    } else if parts[0] == "D" && parts.length() >= 2 {
       entries.push(@sieve.PathEntry::new(parts[1], is_dir=true))
     } else if parts[0] == "F" && parts.length() >= 2 {
       entries.push(@sieve.PathEntry::new(parts[1], is_dir=false))

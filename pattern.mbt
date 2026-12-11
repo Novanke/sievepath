@@ -69,6 +69,7 @@ pub struct CompiledRule {
   normalized_pattern : String
   segments : Array[PatternSegment]
   has_backslash_hint : Bool
+  priv git_byte_segments : Array[PatternSegment]?
 }
 
 ///|
@@ -407,6 +408,34 @@ fn parse_rule_line(
   scope_segments : Array[String],
   gitignore~ : Bool,
 ) -> ParsedLine {
+  let parsed = compile_rule_line(
+    raw_line,
+    id,
+    source,
+    scope_segments,
+    gitignore~,
+  )
+  if gitignore && has_non_ascii(raw_line) && parsed is Rule(rule) {
+    // Keep original strings for explanations and audit. Byte rules use the
+    // same syntax, including escapes, before the matching automaton runs.
+    let projected = String::from_iter(utf8_matching_units(raw_line))
+    match compile_rule_line(projected, id, source, scope_segments, gitignore~) {
+      Rule(bytes) => Rule({ ..rule, git_byte_segments: Some(bytes.segments), })
+      other => other
+    }
+  } else {
+    parsed
+  }
+}
+
+///|
+fn compile_rule_line(
+  raw_line : String,
+  id : Int32,
+  source : RuleSource,
+  scope_segments : Array[String],
+  gitignore~ : Bool,
+) -> ParsedLine {
   let chars = strip_trailing_unescaped_spaces(raw_line)
   if chars.is_empty() || is_all_whitespace(chars) {
     return Blank
@@ -567,6 +596,7 @@ fn parse_rule_line(
     normalized_pattern,
     segments,
     has_backslash_hint: has_bs_hint,
+    git_byte_segments: None,
   })
 }
 
