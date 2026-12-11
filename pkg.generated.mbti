@@ -102,9 +102,11 @@ pub(all) enum DecisionReason {
 pub struct EvalOptions {
   prune_ignored_dirs : Bool
   case_sensitive : Bool
+  // private fields
 }
 pub fn EvalOptions::default() -> Self
 pub fn EvalOptions::new(prune_ignored_dirs? : Bool, case_sensitive? : Bool) -> Self
+pub fn EvalOptions::with_posix_paths(Self) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct ExplainDetail {

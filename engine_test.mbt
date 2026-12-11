@@ -206,3 +206,33 @@ test "Git byte classes keep literal Unicode patterns and explanation readable" {
   assert_eq(decision.effective_rule().unwrap().raw_line, "日志/测?.tmp")
   assert_eq(rules.rules[3].normalized_pattern, "/日志/测?.tmp")
 }
+
+///|
+test "POSIX path options preserve backslashes in entries and rule scopes" {
+  let options = @sievepath.EvalOptions::default().with_posix_paths()
+  let root = @sievepath.RuleFileInput::new(
+    ".gitignore", "", "box/item.txt\nliteral\\\\drop.txt\nscope\\\\part/*\nscope/part/keep.txt\n",
+  )
+  let child = @sievepath.RuleFileInput::new(
+    "scope\\part/.gitignore", "scope\\part", "!keep.txt\n",
+  )
+  let rules = @sievepath.RuleSet::from_files([root, child], options~).unwrap()
+  assert_eq(rules.is_ignored("box\\item.txt"), Ok(false))
+  assert_eq(rules.is_ignored("box/item.txt"), Ok(true))
+  assert_eq(rules.is_ignored("literal\\drop.txt"), Ok(true))
+  assert_eq(rules.is_ignored("literal/drop.txt"), Ok(false))
+  assert_eq(rules.is_ignored("scope/part/keep.txt"), Ok(true))
+  let detail = rules.explain_detailed("scope\\part/keep.txt").unwrap()
+  assert_eq(detail.decision.verdict, @sievepath.Included)
+  assert_eq(detail.decision.path, "scope\\part/keep.txt")
+  assert_eq(detail.decision.effective_rule().unwrap().scope_dir, "scope\\part")
+  let tail = rules.filter_paths(["tail\\"])
+  assert_eq(tail.included[0].path, "tail\\")
+  assert_false(tail.included[0].is_dir)
+  assert_eq(rules.is_ignored("scope\\../keep.txt"), Ok(false))
+  assert_eq(
+    rules.is_ignored("../scope\\part"),
+    Err(@sievepath.ParentEscape("../scope\\part")),
+  )
+  assert_eq(@sievepath.glob_match("box/item.txt", "box\\item.txt"), Ok(true))
+}

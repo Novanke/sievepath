@@ -122,7 +122,28 @@ try {
   const missingFileRes = runCli(["audit", path.join(tmpRoot, "missing.ignore")]);
   assert.equal(missingFileRes.status, 1);
 
-  console.log("CLI verification passed (7 end-to-end scenarios).");
+  if (process.platform === "win32") {
+    const legacy = runCli(["explain", repoDir, "dist\\keep.wasm", "--json"]);
+    assert.equal(legacy.status, 0, legacy.stderr);
+    const decision = JSON.parse(legacy.stdout).decision;
+    assert.equal(decision.path, "dist/keep.wasm");
+    assert.equal(decision.verdict, "ignored");
+  } else {
+    writeFile("posix/name\\part.txt", "literal\n");
+    writeFile("posix/name/part.txt", "nested\n");
+    const oldRules = writeFile("rules/posix-before", "name/part.txt\n");
+    const newRules = writeFile("rules/posix-after", "name\\\\part.txt\n");
+    const changes = runCli([
+      "diff", "--before", oldRules, "--after", newRules,
+      "--dir", path.join(tmpRoot, "posix"), "--json",
+    ]);
+    assert.equal(changes.status, 0, changes.stderr);
+    const report = JSON.parse(changes.stdout);
+    assert.deepEqual(report.newly_ignored.map((entry) => entry.path), ["name\\part.txt"]);
+    assert.deepEqual(report.newly_included.map((entry) => entry.path), ["name/part.txt"]);
+  }
+
+  console.log("CLI verification passed (8 end-to-end scenarios).");
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

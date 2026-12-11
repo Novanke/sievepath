@@ -144,6 +144,17 @@ if (process.platform !== "win32") {
       "logs\tother/keep.log",
     ],
     kept: ["keep\tname.txt", "logs\tdaily/keep.log"],
+  }, {
+    name: "literal backslashes stay distinct from directory separators and rule scopes",
+    rules: {
+      ".gitignore": "box/item.txt\nliteral\\\\drop.txt\nscope\\\\part/*\nscope/part/keep.txt\n",
+      "scope\\part/.gitignore": "!keep.txt\n",
+    },
+    files: [
+      "box/item.txt", "box\\item.txt", "literal/drop.txt", "literal\\drop.txt",
+      "scope\\part/keep.txt", "scope\\part/drop.txt", "scope/part/keep.txt", "tail\\",
+    ],
+    kept: ["box\\item.txt", "literal/drop.txt", "scope\\part/keep.txt", "tail\\"],
   });
 }
 
@@ -208,6 +219,8 @@ try {
         gitKeeps ? "included" : "ignored",
         `Explanation differs from Git for ${description}`,
       );
+      assert.equal(explanation.decision.path, file, "Explanation changed the file name");
+      assert.equal(explanation.decision.is_dir, false, "Explanation changed the entry type");
     }
   }
 

@@ -26,6 +26,10 @@ extern "js" fn host_read_file(path : String) -> String =
   #| }
 
 ///|
+extern "js" fn host_uses_windows_paths() -> Bool =
+  #| () => process.platform === "win32"
+
+///|
 /// 判断路径是否为存在的目录。
 extern "js" fn host_is_dir(path : String) -> Bool =
   #| (p) => {

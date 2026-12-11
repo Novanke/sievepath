@@ -81,16 +81,22 @@ pub fn join_segments(segments : Array[String]) -> String {
 
 ///|
 /// 将路径字符串切分为规范化段序列，并检测 NUL 字节与越界 `..`。
-fn parse_raw_segments(raw : String) -> Result[(Array[String], Bool), PathError] {
+fn parse_raw_segments(
+  raw : String,
+  backslash_separator~ : Bool,
+) -> Result[(Array[String], Bool), PathError] {
   let chars = raw.to_array()
   for c in chars {
     if c == '\u{0000}' {
       return Err(NullByte)
     }
   }
+  fn is_separator(c : Char) -> Bool {
+    c == '/' || (backslash_separator && c == '\\')
+  }
   let has_trailing_slash = if chars.length() > 0 {
     let last = chars[chars.length() - 1]
-    last == '/' || last == '\\'
+    is_separator(last)
   } else {
     false
   }
@@ -121,7 +127,7 @@ fn parse_raw_segments(raw : String) -> Result[(Array[String], Bool), PathError] 
   }
 
   for c in chars {
-    if c == '/' || c == '\\' {
+    if is_separator(c) {
       match flush_token() {
         Ok(_) => ()
         Err(e) => return Err(e)
@@ -144,7 +150,16 @@ pub fn normalize_path(
   raw : String,
   is_dir~ : Bool = false,
 ) -> Result[NormalizedPath, PathError] {
-  match parse_raw_segments(raw) {
+  EvalOptions::default().normalize_entry(raw, is_dir~)
+}
+
+///|
+fn EvalOptions::normalize_entry(
+  self : EvalOptions,
+  raw : String,
+  is_dir~ : Bool,
+) -> Result[NormalizedPath, PathError] {
+  match parse_raw_segments(raw, backslash_separator=self.backslash_separator) {
     Err(e) => Err(e)
     Ok((segments, has_trailing_slash)) => {
       if segments.is_empty() {
@@ -164,7 +179,15 @@ pub fn normalize_path(
 /// 将规则文件的作用域目录规范化为路径段数组。
 /// 空字符串、`.` 或 `/` 均表示仓库根目录（返回空数组）。
 pub fn normalize_scope_dir(raw : String) -> Result[Array[String], PathError] {
-  match parse_raw_segments(raw) {
+  EvalOptions::default().normalize_scope(raw)
+}
+
+///|
+fn EvalOptions::normalize_scope(
+  self : EvalOptions,
+  raw : String,
+) -> Result[Array[String], PathError] {
+  match parse_raw_segments(raw, backslash_separator=self.backslash_separator) {
     Err(e) => Err(e)
     Ok((segments, _)) => Ok(segments)
   }

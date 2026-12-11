@@ -33,7 +33,7 @@ pub fn RuleSet::explain(
   path : String,
   is_dir~ : Bool = false,
 ) -> Result[PathDecision, PathError] {
-  match normalize_path(path, is_dir~) {
+  match self.options.normalize_entry(path, is_dir~) {
     Err(e) => Err(e)
     Ok(norm) => Ok(self.evaluate_normalized(norm))
   }
@@ -46,7 +46,7 @@ pub fn RuleSet::explain_detailed(
   path : String,
   is_dir~ : Bool = false,
 ) -> Result[ExplainDetail, PathError] {
-  let norm = match normalize_path(path, is_dir~) {
+  let norm = match self.options.normalize_entry(path, is_dir~) {
     Err(e) => return Err(e)
     Ok(p) => p
   }
@@ -79,7 +79,7 @@ pub fn RuleSet::filter_entries(
   let ignored : Array[PathDecision] = []
   let invalid_paths : Array[(String, PathError)] = []
   for entry in entries {
-    match normalize_path(entry.path, is_dir=entry.is_dir) {
+    match self.options.normalize_entry(entry.path, is_dir=entry.is_dir) {
       Err(err) => invalid_paths.push((entry.path, err))
       Ok(norm) => {
         let decision = self.evaluate_normalized(norm)
@@ -94,7 +94,7 @@ pub fn RuleSet::filter_entries(
 }
 
 ///|
-/// 对字符串路径数组执行批量过滤（以 `/` 或 `\` 结尾的路径自动视为目录）。
+/// 对字符串路径数组执行批量过滤（按规则集的路径选项识别目录后缀）。
 pub fn RuleSet::filter_paths(
   self : RuleSet,
   paths : Array[String],

@@ -27,7 +27,8 @@ pub fn ImpactReport::has_changes(self : ImpactReport) -> Bool {
 }
 
 ///|
-/// 对比两套规则集在给定路径条目列表上的裁定差异，量化新增忽略与重新纳入项。
+/// 对比两套规则集在给定路径条目列表上的裁定差异。
+/// 两套规则集各自规范化输入，变更条目使用变更前的路径标识。
 pub fn compare_rulesets(
   before : RuleSet,
   after : RuleSet,
@@ -38,32 +39,48 @@ pub fn compare_rulesets(
   let invalid_paths : Array[(String, PathError)] = []
   let mut unchanged_included = 0
   let mut unchanged_ignored = 0
+  let same_separators = before.options.backslash_separator ==
+    after.options.backslash_separator
 
   for entry in entries {
-    match normalize_path(entry.path, is_dir=entry.is_dir) {
-      Err(err) => invalid_paths.push((entry.path, err))
-      Ok(norm) => {
-        let d_before = before.evaluate_normalized(norm)
-        let d_after = after.evaluate_normalized(norm)
-        match (d_before.verdict, d_after.verdict) {
-          (Included, Ignored) =>
-            newly_ignored.push({
-              path: norm.canonical,
-              is_dir: norm.is_dir,
-              before: d_before,
-              after: d_after,
-            })
-          (Ignored, Included) =>
-            newly_included.push({
-              path: norm.canonical,
-              is_dir: norm.is_dir,
-              before: d_before,
-              after: d_after,
-            })
-          (Included, Included) => unchanged_included = unchanged_included + 1
-          (Ignored, Ignored) => unchanged_ignored = unchanged_ignored + 1
+    let before_path = match
+      before.options.normalize_entry(entry.path, is_dir=entry.is_dir) {
+      Ok(path) => path
+      Err(err) => {
+        invalid_paths.push((entry.path, err))
+        continue
+      }
+    }
+    let after_path = if same_separators {
+      before_path
+    } else {
+      match after.options.normalize_entry(entry.path, is_dir=entry.is_dir) {
+        Ok(path) => path
+        Err(err) => {
+          invalid_paths.push((entry.path, err))
+          continue
         }
       }
+    }
+    let d_before = before.evaluate_normalized(before_path)
+    let d_after = after.evaluate_normalized(after_path)
+    match (d_before.verdict, d_after.verdict) {
+      (Included, Ignored) =>
+        newly_ignored.push({
+          path: before_path.canonical,
+          is_dir: before_path.is_dir,
+          before: d_before,
+          after: d_after,
+        })
+      (Ignored, Included) =>
+        newly_included.push({
+          path: before_path.canonical,
+          is_dir: before_path.is_dir,
+          before: d_before,
+          after: d_after,
+        })
+      (Included, Included) => unchanged_included = unchanged_included + 1
+      (Ignored, Ignored) => unchanged_ignored = unchanged_ignored + 1
     }
   }
   {

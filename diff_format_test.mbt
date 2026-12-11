@@ -52,3 +52,23 @@ test "JSON and text formatters escape special characters and include structured 
   assert_true(impact_json.contains("\"newly_included\""))
   assert_true(impact.to_text().contains("Newly included:"))
 }
+
+///|
+test "diff applies each rule set's path separators and retains tracing" {
+  let normal = @sievepath.RuleSet::from_gitignore("box/item.txt\n").unwrap()
+  let posix = @sievepath.RuleSet::from_gitignore(
+    "box/item.txt\n",
+    options=@sievepath.EvalOptions::default().with_posix_paths(),
+  ).unwrap()
+  let report = @sievepath.compare_rulesets_paths(normal, posix, [
+    "box\\item.txt",
+  ])
+  assert_eq(report.newly_included.length(), 1)
+  let change = report.newly_included[0]
+  assert_eq(change.before.path, "box/item.txt")
+  assert_eq(change.after.path, "box\\item.txt")
+  let reversed = @sievepath.compare_rulesets_paths(posix, normal, [
+    "box\\item.txt",
+  ])
+  assert_eq(reversed.newly_ignored[0].path, "box\\item.txt")
+}

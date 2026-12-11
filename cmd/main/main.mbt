@@ -76,6 +76,19 @@ fn load_single_rule_file(
 }
 
 ///|
+fn cli_eval_options(flat : Bool, case_insensitive : Bool) -> @sieve.EvalOptions {
+  let options = @sieve.EvalOptions::new(
+    prune_ignored_dirs=!flat,
+    case_sensitive=!case_insensitive,
+  )
+  if host_uses_windows_paths() {
+    options
+  } else {
+    options.with_posix_paths()
+  }
+}
+
+///|
 fn print_usage() -> Unit {
   let help =
     #|sievepath - ReDoS-free glob & hierarchical ignore engine CLI
@@ -132,10 +145,7 @@ fn run_filter(args : Array[String]) -> Int32 {
     return 1
   }
 
-  let options = @sieve.EvalOptions::new(
-    prune_ignored_dirs=!flat,
-    case_sensitive=!case_insensitive,
-  )
+  let options = cli_eval_options(flat, case_insensitive)
   let scan_name = if rules_override == "" { ignore_name } else { "" }
   let scanned = match scan_real_dir(dir, scan_name) {
     Ok(s) => s
@@ -223,10 +233,7 @@ fn run_explain(args : Array[String]) -> Int32 {
     return 1
   }
 
-  let options = @sieve.EvalOptions::new(
-    prune_ignored_dirs=!flat,
-    case_sensitive=!case_insensitive,
-  )
+  let options = cli_eval_options(flat, case_insensitive)
   let rules = if rules_override != "" {
     match load_single_rule_file(rules_override, options) {
       Ok(rs) => rs
@@ -333,10 +340,7 @@ fn run_audit(args : Array[String]) -> Int32 {
     }
   }
 
-  let options = @sieve.EvalOptions::new(
-    prune_ignored_dirs=!flat,
-    case_sensitive=!case_insensitive,
-  )
+  let options = cli_eval_options(flat, case_insensitive)
   let rules = match @sieve.RuleSet::from_files(rule_files, options~) {
     Ok(rs) => rs
     Err(e) => {
@@ -399,10 +403,7 @@ fn run_diff(args : Array[String]) -> Int32 {
     return 1
   }
 
-  let options = @sieve.EvalOptions::new(
-    prune_ignored_dirs=!flat,
-    case_sensitive=!case_insensitive,
-  )
+  let options = cli_eval_options(flat, case_insensitive)
   let before_rs = match load_single_rule_file(before_file, options) {
     Ok(rs) => rs
     Err(e) => {

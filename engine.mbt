@@ -78,7 +78,7 @@ pub fn RuleSet::from_files(
   let normalized_files : Array[(Array[String], Int32, RuleFileInput)] = []
   for idx = 0; idx < files.length(); idx = idx + 1 {
     let f = files[idx]
-    match normalize_scope_dir(f.scope_dir) {
+    match options.normalize_scope(f.scope_dir) {
       Err(e) => return Err(e)
       Ok(scope_segs) => normalized_files.push((scope_segs, idx, f))
     }
@@ -285,7 +285,7 @@ pub fn RuleSet::is_ignored(
   path : String,
   is_dir~ : Bool = false,
 ) -> Result[Bool, PathError] {
-  match normalize_path(path, is_dir~) {
+  match self.options.normalize_entry(path, is_dir~) {
     Err(e) => Err(e)
     Ok(norm) => Ok(self.evaluate_normalized(norm).verdict == Ignored)
   }
@@ -299,7 +299,7 @@ pub fn RuleSet::should_enter_dir(
   self : RuleSet,
   dir_path : String,
 ) -> Result[Bool, PathError] {
-  let norm = match normalize_path(dir_path, is_dir=true) {
+  let norm = match self.options.normalize_entry(dir_path, is_dir=true) {
     Err(e) => return Err(e)
     Ok(p) => p
   }

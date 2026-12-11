@@ -41,12 +41,13 @@ pub(all) enum Verdict {
 pub struct EvalOptions {
   prune_ignored_dirs : Bool
   case_sensitive : Bool
+  priv backslash_separator : Bool
 }
 
 ///|
 /// 默认求值策略：开启父目录剪枝且区分大小写（符合标准 Git 语义）。
 pub fn EvalOptions::default() -> EvalOptions {
-  { prune_ignored_dirs: true, case_sensitive: true, }
+  EvalOptions::new()
 }
 
 ///|
@@ -55,7 +56,13 @@ pub fn EvalOptions::new(
   prune_ignored_dirs~ : Bool = true,
   case_sensitive~ : Bool = true,
 ) -> EvalOptions {
-  { prune_ignored_dirs, case_sensitive, }
+  { prune_ignored_dirs, case_sensitive, backslash_separator: true, }
+}
+
+///|
+/// Treat only '/' as a separator when entries and rule scopes come from POSIX.
+pub fn EvalOptions::with_posix_paths(self : EvalOptions) -> EvalOptions {
+  { ..self, backslash_separator: false, }
 }
 
 ///|
