@@ -71,9 +71,10 @@ extern "js" fn timed_cli(
   output : String,
   metrics : String,
   command : FixedArray[String],
+  exit_code : Int32,
   collect : (Double, Int32) -> Unit,
 ) -> Unit =
-  #| (runner, bundle, output, metrics, command, collect) => {
+  #| (runner, bundle, output, metrics, command, exitCode, collect) => {
   #|   const fs = require("node:fs");
   #|   const { spawnSync } = require("node:child_process");
   #|   const fd = fs.openSync(output, "w");
@@ -88,7 +89,9 @@ extern "js" fn timed_cli(
   #|   }
   #|   const wallMs = performance.now() - start;
   #|   if (result.error) throw result.error;
-  #|   if (result.status !== 0) throw new Error("CLI failed for " + bundle);
+  #|   if (result.status !== exitCode) {
+  #|     throw new Error("Expected CLI status " + exitCode + ", got " + result.status + " for " + bundle);
+  #|   }
   #|   const { maxRSS } = JSON.parse(fs.readFileSync(metrics, "utf8"));
   #|   collect(wallMs, maxRSS);
   #| }

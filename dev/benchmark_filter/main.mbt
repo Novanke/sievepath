@@ -88,10 +88,11 @@ fn measure_command(
   output : String,
   metrics : String,
   command : FixedArray[String],
+  exit_code~ : Int32 = 0,
 ) -> Sample {
   let mut wall_ms = 0.0
   let mut peak_kib = 0
-  timed_cli(runner, bundle, output, metrics, command, (wall, peak) => {
+  timed_cli(runner, bundle, output, metrics, command, exit_code, (wall, peak) => {
     wall_ms = wall
     peak_kib = peak
   })
@@ -240,11 +241,12 @@ fn main {
         mode == "--explain-large-rule-text" ||
         mode == "--explain-stream-rules" ||
         mode == "--explain-large-root" ||
-        mode == "--diff"
+        mode == "--diff" ||
+        mode == "--audit"
       )
     ) else {
     abort(
-      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--explain-large-root|--diff]",
+      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--explain-large-root|--diff|--audit]",
     )
   }
   let runner = args[0]
@@ -263,6 +265,8 @@ fn main {
     println(environment.stringify())
     if mode == "--explain-large-root" {
       run_large_root_explain(temp, runner, before, after)
+    } else if mode == "--audit" {
+      println(run_audit_fixture(temp, runner, before, after).stringify())
     } else if mode == "--diff" {
       println(
         run_diff_fixture(

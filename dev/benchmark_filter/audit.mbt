@@ -1,0 +1,152 @@
+///|
+fn write_audit_rules(
+  file : String,
+  count : Int32,
+  prefix~ : String = "",
+) -> Unit {
+  let rules = StringBuilder()
+  rules.write_string(prefix)
+  for index in 0..<count {
+    if index % 8 == 0 {
+      rules.write_string("reports/unit-\{index}-*.log\n")
+    } else {
+      rules.write_string("generated/unit-\{index}.cache\n")
+    }
+  }
+  write_file(file, rules.to_string())
+}
+
+///|
+fn audit_source(scope : String, line : Int32, raw : String) -> Json {
+  let file = if scope == "" { ".gitignore" } else { "\{scope}/.gitignore" }
+  {
+    "file": Json::string(file),
+    "scope_dir": Json::string(scope),
+    "line": Json::number(line.to_double()),
+    "raw_line": Json::string(raw),
+  }
+}
+
+///|
+fn validate_audit_report(output : String, rule_count : Int32) -> Int32 {
+  let json = @json.parse(read_file(output)[:]) catch {
+    err => abort("Cannot parse audit JSON: \{err.to_string()}")
+  }
+  let root_duplicate = "cache/repeated.log"
+  let root_override = "artifacts/old.cache"
+  let nested = "packages/audit-fixture"
+  let nested_duplicate = "reports/preview.log"
+  let nested_first = audit_source(nested, 2, nested_duplicate)
+  let nested_second = audit_source(nested, 3, nested_duplicate)
+  let wildcard = audit_source(nested, 4, "*")
+  let expected = [
+    (
+      "duplicate_rule",
+      audit_source("", 3, root_duplicate),
+      audit_source("", 2, root_duplicate),
+    ),
+    (
+      "shadowed_rule",
+      audit_source("", 4, root_override),
+      audit_source("", 5, "!\{root_override}"),
+    ),
+    ("shadowed_rule", nested_first, wildcard),
+    ("duplicate_rule", nested_second, nested_first),
+    ("shadowed_rule", nested_second, wildcard),
+    ("broad_wildcard", wildcard, Json::null()),
+  ]
+  guard json is Object(report) &&
+    report.get("rule_count") == Some(Json::number(rule_count.to_double())) &&
+    report.get("error_count") == Some(Json::number(0.0)) &&
+    report.get("info_count") == Some(Json::number(0.0)) &&
+    report.get("warning_count") ==
+    Some(Json::number(expected.length().to_double())) &&
+    report.get("findings") is Some(Array(findings)) &&
+    findings.length() == expected.length() else {
+    abort("Unexpected audit counts")
+  }
+  for index, entry in expected {
+    let (kind, source, related) = entry
+    guard findings[index] is Object(finding) &&
+      finding.get("severity") == Some(Json::string("warning")) &&
+      finding.get("kind") == Some(Json::string(kind)) &&
+      finding.get("source") == Some(source) &&
+      finding.get("related_source") == Some(related) else {
+      abort("Unexpected ordered audit finding at index \{index}")
+    }
+  }
+  expected.length()
+}
+
+///|
+fn run_audit_fixture(
+  temp : String,
+  runner : String,
+  before : String,
+  after : String,
+) -> Json {
+  let name = "audit-large-scoped-rules"
+  let directory = "\{temp}/\{name}"
+  let root_rules = 4000
+  let package_count = 80
+  let rules_per_package = 200
+  let rule_count = root_rules + package_count * rules_per_package + 7
+  make_directory(directory)
+  write_audit_rules(
+    "\{directory}/.gitignore",
+    root_rules,
+    prefix="# Shared excludes\ncache/repeated.log\ncache/repeated.log\nartifacts/old.cache\n!artifacts/old.cache\n",
+  )
+  for index in 0..<package_count {
+    let scope = "\{directory}/packages/package-\{index}"
+    make_directory(scope)
+    write_audit_rules("\{scope}/.gitignore", rules_per_package)
+  }
+  let checked_scope = "\{directory}/packages/audit-fixture"
+  make_directory(checked_scope)
+  write_file(
+    "\{checked_scope}/.gitignore",
+    "# Check warning order and sources\nreports/preview.log\nreports/preview.log\n*\n",
+  )
+  let output = "\{temp}/audit.json"
+  let metrics = "\{temp}/metrics.json"
+  let command : FixedArray[String] = ["audit", directory, "--json"]
+  let strict_command : FixedArray[String] = [
+    "audit", directory, "--json", "--strict",
+  ]
+  let warm_before = measure_command(runner, before, output, metrics, command)
+  let warnings = validate_audit_report(output, rule_count)
+  let warm_after = measure_command(runner, after, output, metrics, command)
+  let expected_hash = warm_before.sha256
+  guard warm_after.sha256 == expected_hash else {
+    abort("Warmup audit JSON differs")
+  }
+  for bundle in [before, after] {
+    let strict = measure_command(
+      runner,
+      bundle,
+      output,
+      metrics,
+      strict_command,
+      exit_code=2,
+    )
+    guard strict.sha256 == expected_hash else {
+      abort("Strict audit JSON differs for \{bundle}")
+    }
+  }
+  let (before_summary, after_summary) = compare_command_trials(
+    runner, before, after, output, metrics, expected_hash, command,
+  )
+  {
+    "fixture": Json::string(name),
+    "ruleFiles": Json::number((package_count + 2).to_double()),
+    "effectiveRules": Json::number(rule_count.to_double()),
+    "warningCount": Json::number(warnings.to_double()),
+    "strictExitStatus": Json::number(2.0),
+    "trialsPerBuild": Json::number(trials_per_build.to_double()),
+    "resultBytes": Json::number(file_size(output).to_double()),
+    "resultSha256": Json::string(expected_hash),
+    "before": before_summary,
+    "after": after_summary,
+  }
+}

@@ -50,42 +50,6 @@ pub fn AuditReport::has_errors(self : AuditReport) -> Bool {
 }
 
 ///|
-/// 比较两个作用域路径段数组是否相同。
-fn scopes_equal(
-  a : Array[String],
-  b : Array[String],
-  case_sensitive : Bool,
-) -> Bool {
-  if a.length() != b.length() {
-    return false
-  }
-  for i = 0; i < a.length(); i = i + 1 {
-    if !segment_equal(a[i], b[i], case_sensitive) {
-      return false
-    }
-  }
-  true
-}
-
-///|
-/// 判断作用域 `outer` 是否覆盖作用域 `inner`（即 `outer` 是 `inner` 的前缀或相等）。
-fn scope_covers(
-  outer : Array[String],
-  inner : Array[String],
-  case_sensitive : Bool,
-) -> Bool {
-  if outer.length() > inner.length() {
-    return false
-  }
-  for i = 0; i < outer.length(); i = i + 1 {
-    if !segment_equal(outer[i], inner[i], case_sensitive) {
-      return false
-    }
-  }
-  true
-}
-
-///|
 /// 尝试将单个模式段提取为精确字面字符串（若含通配符或字符类则返回 `None`）。
 fn literal_segment_text(seg : PatternSegment) -> String? {
   match seg {
@@ -180,32 +144,10 @@ fn pattern_body_without_dir_flag(rule : CompiledRule) -> String {
 }
 
 ///|
-/// 判断同作用域的后续规则 `later` 是否在语义上完全包含先前的规则 `prev`。
-fn rule_subsumes(
-  later : CompiledRule,
-  prev : CompiledRule,
-  case_sensitive : Bool,
-) -> Bool {
-  if !scopes_equal(later.scope_segments, prev.scope_segments, case_sensitive) {
-    return false
-  }
-  if later.dir_only && !prev.dir_only {
-    return false
-  }
-  if is_universal_wildcard(later) {
-    return true
-  }
-  let later_body = pattern_body_without_dir_flag(later)
-  let prev_body = pattern_body_without_dir_flag(prev)
-  segment_equal(later_body, prev_body, case_sensitive)
-}
-
-///|
 /// 对规则集执行全面静态审计，检测语法错误、不可达否定规则、遮蔽/重复死规则、
 /// 无前置忽略的冗余否定、无白名单兜底的全通配规则以及反斜杠路径分隔符隐患。
 pub fn RuleSet::audit(self : RuleSet) -> AuditReport {
   let findings : Array[AuditFinding] = []
-  let cs = self.options.case_sensitive
 
   // 1. 编译期收集的语法错误
   for issue in self.parse_issues {
@@ -220,6 +162,7 @@ pub fn RuleSet::audit(self : RuleSet) -> AuditReport {
   }
 
   let n = self.rules.length()
+  let index = AuditIndex::build(self.rules, self.options.case_sensitive)
   for i = 0; i < n; i = i + 1 {
     let rule = self.rules[i]
 
@@ -265,95 +208,56 @@ pub fn RuleSet::audit(self : RuleSet) -> AuditReport {
     }
 
     // 4. 无前置忽略规则的冗余否定检测
-    if rule.action == Include {
-      let mut has_prior_ignore = false
-      for j = 0; j < i; j = j + 1 {
-        let prev = self.rules[j]
-        if prev.action == Ignore &&
-          scope_covers(prev.scope_segments, rule.scope_segments, cs) {
-          has_prior_ignore = true
-          break
-        }
-      }
-      if !has_prior_ignore {
-        findings.push({
-          severity: Info,
-          kind: RedundantNegation,
-          source: rule.source,
-          related_source: None,
-          message: "negation rule has no preceding ignore rule in covering scopes",
-          suggestion: "remove this negation rule or move it after the ignore rule it is meant to override",
-        })
-      }
+    if index.redundant[i] {
+      findings.push({
+        severity: Info,
+        kind: RedundantNegation,
+        source: rule.source,
+        related_source: None,
+        message: "negation rule has no preceding ignore rule in covering scopes",
+        suggestion: "remove this negation rule or move it after the ignore rule it is meant to override",
+      })
     }
 
     // 5. 无后续白名单兜底的全匹配忽略规则警告
-    if rule.action == Ignore && !rule.dir_only && is_universal_wildcard(rule) {
-      let mut has_later_include = false
-      for k = i + 1; k < n; k = k + 1 {
-        let later = self.rules[k]
-        if later.action == Include &&
-          scope_covers(rule.scope_segments, later.scope_segments, cs) {
-          has_later_include = true
-          break
-        }
-      }
-      if !has_later_include {
-        findings.push({
-          severity: Warning,
-          kind: BroadWildcard,
-          source: rule.source,
-          related_source: None,
-          message: "universal wildcard ignores every path in scope without any subsequent '!' allowlist rule",
-          suggestion: "narrow the pattern or add explicit '!' negation rules for files that must stay tracked",
-        })
-      }
+    if index.broad[i] {
+      findings.push({
+        severity: Warning,
+        kind: BroadWildcard,
+        source: rule.source,
+        related_source: None,
+        message: "universal wildcard ignores every path in scope without any subsequent '!' allowlist rule",
+        suggestion: "narrow the pattern or add explicit '!' negation rules for files that must stay tracked",
+      })
     }
 
     // 6. 检查同作用域中紧邻之前的重复规则（忽略中间被相反动作切隔的情况）
-    for j = i - 1; j >= 0; j = j - 1 {
-      let prev = self.rules[j]
-      if !scopes_equal(prev.scope_segments, rule.scope_segments, cs) {
-        continue
-      }
-      if prev.normalized_pattern == rule.normalized_pattern &&
-        prev.dir_only == rule.dir_only {
-        if prev.action == rule.action {
-          findings.push({
-            severity: Warning,
-            kind: DuplicateRule,
-            source: rule.source,
-            related_source: Some(prev.source),
-            message: "duplicate rule repeats an earlier active rule in the same scope",
-            suggestion: "remove the duplicate line to keep the rule set concise",
-          })
-        }
-        break
-      }
+    let previous = index.duplicates[i]
+    if previous >= 0 {
+      findings.push({
+        severity: Warning,
+        kind: DuplicateRule,
+        source: rule.source,
+        related_source: Some(self.rules[previous].source),
+        message: "duplicate rule repeats an earlier active rule in the same scope",
+        suggestion: "remove the duplicate line to keep the rule set concise",
+      })
     }
 
     // 7. 检查当前规则是否被后续同作用域的更宽泛或反向同名规则完全遮蔽
-    for k = i + 1; k < n; k = k + 1 {
-      let later = self.rules[k]
-      if rule_subsumes(later, rule, cs) {
-        // 完全同模式同动作已由 DuplicateRule 在后一条上报，此处只报告被反向覆盖或被更宽规则遮蔽
-        let is_exact_dup = later.action == rule.action &&
-          later.dir_only == rule.dir_only &&
-          later.normalized_pattern == rule.normalized_pattern
-        if !is_exact_dup {
-          findings.push({
-            severity: Warning,
-            kind: ShadowedRule,
-            source: rule.source,
-            related_source: Some(later.source),
-            message: "rule is completely shadowed by a later rule in the same scope",
-            suggestion: "reorder or remove this shadowed rule because later line " +
-            later.source.line.to_string() +
-            " always overrides it",
-          })
-          break
-        }
-      }
+    let shadow = index.shadows[i]
+    if shadow >= 0 {
+      let source = self.rules[shadow].source
+      findings.push({
+        severity: Warning,
+        kind: ShadowedRule,
+        source: rule.source,
+        related_source: Some(source),
+        message: "rule is completely shadowed by a later rule in the same scope",
+        suggestion: "reorder or remove this shadowed rule because later line " +
+        source.line.to_string() +
+        " always overrides it",
+      })
     }
   }
 
