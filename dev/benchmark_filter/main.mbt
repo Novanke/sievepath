@@ -239,11 +239,12 @@ fn main {
         mode == "--explain-many-rules" ||
         mode == "--explain-large-rule-text" ||
         mode == "--explain-stream-rules" ||
+        mode == "--explain-large-root" ||
         mode == "--diff"
       )
     ) else {
     abort(
-      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--diff]",
+      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--explain-large-root|--diff]",
     )
   }
   let runner = args[0]
@@ -260,7 +261,9 @@ fn main {
       "cpu": Json::string(host[2]),
     }
     println(environment.stringify())
-    if mode == "--diff" {
+    if mode == "--explain-large-root" {
+      run_large_root_explain(temp, runner, before, after)
+    } else if mode == "--diff" {
       println(
         run_diff_fixture(
           temp,

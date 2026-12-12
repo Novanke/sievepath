@@ -89,11 +89,11 @@ fn compile_ordered_rule_file(
   gitignore~ : Bool,
 ) -> Int32 {
   let start = rules.length()
-  let compile_line = file_rule_compiler(
+  let compile_line = file_rule_visitor(
     file_input.file,
     scope_segs,
     first_id,
-    rules,
+    rule => rules.push(rule),
     parse_issues,
     gitignore~,
   )
@@ -104,11 +104,11 @@ fn compile_ordered_rule_file(
 }
 
 ///|
-fn file_rule_compiler(
+fn file_rule_visitor(
   file : String,
   scope_segs : Array[String],
   first_id : Int32,
-  rules : Array[CompiledRule],
+  on_rule : (CompiledRule) -> Unit,
   parse_issues : Array[ParseIssue]?,
   gitignore~ : Bool,
 ) -> (Int32, StringView) -> Unit {
@@ -120,7 +120,7 @@ fn file_rule_compiler(
     match parse_rule_line(raw_line, next_id, src, scope_segs, gitignore~) {
       Blank | Comment => ()
       Rule(compiled) => {
-        rules.push(compiled)
+        on_rule(compiled)
         next_id += 1
       }
       Invalid(err_src, err) =>

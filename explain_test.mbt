@@ -224,3 +224,74 @@ test "decoded rule chunks preserve rule bytes, line numbers, and drain order" {
   assert_eq(streamed.blocked_negations[0].id, 4)
   assert_eq(streamed.blocked_negations[0].source.raw_line, "!样例.log\r")
 }
+
+///|
+test "single path keeps ancestor and blocked hits with full rule numbering" {
+  let target = "build/deep/keep.log"
+  let files = [
+    @sievepath.RuleFileInput::new(
+      "build/deep/.gitignore", "build/deep", "another/\n!keep.log",
+    ),
+    @sievepath.RuleFileInput::new(
+      ".gitignore", "", "vendor/\nbuild/\n[z-a]\n!build/\nscratch?.tmp\n*.log\n[\n!keep.log\noutput.bin\n",
+    ),
+    @sievepath.RuleFileInput::new(
+      "build/.gitignore", "build", "# comment\nother.tmp\ndeep/\nbad[\n!deep/keep.log\ntemporary/\ndeep/",
+    ),
+  ]
+  let locations = files.map(file => {
+    @sievepath.RuleFileLocation::new(file.file, file.scope_dir)
+  })
+  for prune in [true, false] {
+    let options = @sievepath.EvalOptions::new(prune_ignored_dirs=prune)
+    let expected = @sievepath.RuleSet::from_files(files, options~)
+      .unwrap()
+      .explain_detailed(target)
+      .unwrap()
+    let direct = @sievepath.explain_from_files(files, target, options~).unwrap()
+    let streamed = @sievepath.explain_from_chunks(locations, target, options~, read=(
+      index,
+      sink,
+    ) => {
+      if sink is Some(emit) {
+        let parts = files[index].content.split("\n")
+        if parts.next() is Some(first) {
+          emit(first.to_owned())
+        }
+        for part in parts {
+          emit("\n")
+          emit(part.to_owned())
+        }
+      }
+      (Ok(()) : Result[Unit, String])
+    }).unwrap()
+    assert_eq(direct, expected)
+    assert_eq(streamed, expected)
+    assert_eq(streamed.to_json_string(), expected.to_json_string())
+
+    let trace = streamed.decision.trace
+    if prune {
+      match streamed.decision.reason {
+        @sievepath.BlockedByIgnoredParent(parent, id, source) => {
+          assert_eq(parent, "build/deep")
+          assert_eq(id, 12)
+          assert_eq(source.file, "build/.gitignore")
+          assert_eq(source.line, 7)
+        }
+        _ => fail("expected the nearer ancestor to block the target")
+      }
+      assert_eq(trace.map(step => step.rule_id), [9, 12])
+      assert_eq(trace.map(step => step.superseded), [true, false])
+      assert_eq(streamed.blocked_negations.map(rule => rule.id), [6, 10, 14])
+      assert_eq(streamed.blocked_negations.map(rule => rule.source.line), [
+        8, 5, 2,
+      ])
+    } else {
+      assert_eq(trace.map(step => step.rule_id), [2, 5, 6, 9, 10, 12, 14])
+      assert_eq(trace[0].matched_target, "build")
+      assert_eq(trace[3].matched_target, "build/deep")
+      assert_eq(streamed.decision.verdict, @sievepath.Included)
+      assert_true(streamed.blocked_negations.is_empty())
+    }
+  }
+}

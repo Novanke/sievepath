@@ -89,7 +89,7 @@ fn count_valid_rule_lines(content : String, gitignore~ : Bool) -> Int32 {
 
 ///|
 /// 从多份规则文件直接解释一个路径，保留完整规则集的规则编号。
-/// 只编译目标作用域的规则。较早的其他作用域仅校验语法以分配编号。
+/// 保留命中目标或相关祖先的规则，按有效规则总数分配编号。
 pub fn explain_from_files(
   files : Array[RuleFileInput],
   path : String,
@@ -109,32 +109,27 @@ pub fn explain_from_files(
   }
   let case_sensitive = options.case_sensitive
   let gitignore = options.prune_ignored_dirs
-  let rules : Array[CompiledRule] = []
-  let mut next_id = 1
+  let matches : ExplainMatches = { rules: [], valid_count: 0, }
   for rank in 0..<plan.limit {
     let (scope, index) = plan.ordered[rank]
     let file = files[index]
     if plan.target.has_child_scope(scope, case_sensitive~) {
-      next_id = compile_ordered_rule_file(
-        file,
-        scope,
-        next_id,
-        rules,
-        None,
-        gitignore~,
-      )
+      let visit = matches.file_visitor(file.file, scope, plan.target, options)
+      for line_number, line in rule_lines(file.content).iter2() {
+        visit(line_number + 1, line)
+      }
     } else {
-      next_id += count_valid_rule_lines(file.content, gitignore~)
+      matches.valid_count += count_valid_rule_lines(file.content, gitignore~)
     }
   }
-  let ruleset : RuleSet = { rules, parse_issues: [], options, }
+  let ruleset : RuleSet = { rules: matches.rules, parse_issues: [], options, }
   Ok(ruleset.explain_normalized_detailed(plan.target))
 }
 
 ///|
 priv enum RuleFileContribution {
   Counted(Int32)
-  Compiled(Array[CompiledRule])
+  Matched(ExplainMatches)
 }
 
 ///|
@@ -206,19 +201,15 @@ pub fn[E] explain_from_chunks(
       scope,
       case_sensitive=options.case_sensitive,
     )
-    let file_rules : Array[CompiledRule] = []
-    let mut count = 0
+    let matches : ExplainMatches = { rules: [], valid_count: 0, }
     let visit_line = if relevant {
-      file_rule_compiler(
-        files[index].file,
-        scope,
-        1,
-        file_rules,
-        None,
-        gitignore~,
-      )
+      matches.file_visitor(files[index].file, scope, plan.target, options)
     } else {
-      (_, line) => if rule_line_has_id(line, gitignore~) { count += 1 }
+      (_, line) => {
+        if rule_line_has_id(line, gitignore~) {
+          matches.valid_count += 1
+        }
+      }
     }
     let outcome = visit_streamed_rule_lines(
       emit => read(index, Some(emit)),
@@ -228,9 +219,9 @@ pub fn[E] explain_from_chunks(
       return Err(RuleReadFailed(index, error))
     }
     contributions[rank] = if relevant {
-      Compiled(file_rules)
+      Matched(matches)
     } else {
-      Counted(count)
+      Counted(matches.valid_count)
     }
   }
   let rules : Array[CompiledRule] = []
@@ -238,15 +229,15 @@ pub fn[E] explain_from_chunks(
   for rank in 0..<plan.limit {
     match contributions[rank] {
       Counted(count) => offset += count
-      Compiled(file_rules) => {
+      Matched(matches) => {
         if offset == 0 {
-          rules.append(file_rules)
+          rules.append(matches.rules)
         } else {
-          for rule in file_rules {
+          for rule in matches.rules {
             rules.push({ ..rule, id: offset + rule.id, })
           }
         }
-        offset += file_rules.length()
+        offset += matches.valid_count
         contributions[rank] = Counted(0)
       }
     }
