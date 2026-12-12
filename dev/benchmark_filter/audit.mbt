@@ -311,3 +311,81 @@ fn run_audit_output_fixture(
     println(result.stringify())
   }
 }
+
+///|
+fn run_directory_audit_fixture(
+  temp : String,
+  runner : String,
+  before : String,
+  after : String,
+) -> Unit {
+  let dir = "\{temp}/workspace"
+  let rules = StringBuilder()
+  rules.write_string("packages/**/cache/\n")
+  let projects = 2048
+  for n in 0..<projects {
+    let folder = if n % 16 == 0 { "cache" } else { "public" }
+    let path = "packages/project-\{n}/\{folder}"
+    make_directory("\{dir}/\{path}")
+    write_file("\{dir}/\{path}/keep.js", "export {}\n")
+    rules.write_string("!\{path}/keep.js\n")
+  }
+  write_file("\{dir}/.gitignore", rules.to_string())
+  let output = "\{temp}/audit.json"
+  let metrics = "\{temp}/metrics.json"
+  let command : FixedArray[String] = ["audit", dir, "--strict", "--json"]
+  let old = measure_command(
+    runner,
+    before,
+    output,
+    metrics,
+    command,
+    exit_code=2,
+  )
+  let current = measure_command(
+    runner,
+    after,
+    output,
+    metrics,
+    command,
+    exit_code=2,
+  )
+  let json = @json.parse(read_file(output)[:]) catch {
+    err => abort(err.to_string())
+  }
+  guard old.sha256 == current.sha256 &&
+    json is Object(report) &&
+    report.get("findings") is Some(Array(findings)) &&
+    findings.length() == projects / 16 else {
+    abort("Unexpected directory audit report")
+  }
+  for i, finding in findings {
+    let n = i * 16
+    guard finding is Object(row) &&
+      row.get("kind") == Some(Json::string("unreachable_negation")) &&
+      row.get("source") ==
+      Some(audit_source("", n + 2, "!packages/project-\{n}/cache/keep.js")) &&
+      row.get("related_source") ==
+      Some(audit_source("", 1, "packages/**/cache/")) else {
+      abort("Wrong negation or blocker at index \{i}")
+    }
+  }
+  let (old_stats, new_stats) = compare_command_trials(
+    runner,
+    before,
+    after,
+    output,
+    metrics,
+    old.sha256,
+    command,
+    exit_code=2,
+  )
+  let result : Json = {
+    "projects": Json::number(projects.to_double()),
+    "errors": Json::number(findings.length().to_double()),
+    "sha256": Json::string(old.sha256),
+    "before": old_stats,
+    "after": new_stats,
+  }
+  println(result.stringify())
+}

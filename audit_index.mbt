@@ -26,6 +26,7 @@ priv struct AuditScopes {
   groups : Array[Array[Int32]]
   children : Map[(Int32, String), Int32]
   case_sensitive : Bool
+  candidates : Map[Int32, DirectoryLookup]
 }
 
 ///|
@@ -56,6 +57,7 @@ fn AuditScopes::build(
     groups: [[]],
     children: Map([]),
     case_sensitive,
+    candidates: Map([]),
   }
   for i, rule in rules {
     let mut scope = 0

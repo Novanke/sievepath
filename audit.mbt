@@ -84,19 +84,19 @@ fn AuditScopes::directory_blocker(
   let mut depth = path.length() - 1
   while scope >= 0 {
     let group = self.groups[scope]
-    for j = group.length() - 1; j >= 0; j = j - 1 {
-      let index = group[j]
-      if index <= winner {
-        break
-      }
-      if rules[index].match_relative(
-          path.exact_view(start=depth),
-          is_dir=true,
-          case_sensitive=self.case_sensitive,
-          gitignore=true,
-        ) {
-        winner = index
-        break
+    if !group.is_empty() && group[group.length() - 1] > winner {
+      let relative = path.exact_view(start=depth)
+      winner = match self.directory_candidates(scope, rules) {
+        None =>
+          last_directory_match(
+            group,
+            rules,
+            relative,
+            self.case_sensitive,
+            winner,
+          )
+        Some(index) =>
+          index.last_match(rules, relative, self.case_sensitive, winner)
       }
     }
     scope = self.parents[scope]

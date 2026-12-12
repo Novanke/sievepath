@@ -245,12 +245,13 @@ fn main {
         mode == "--explain-large-root" ||
         mode == "--diff" ||
         mode == "--audit" ||
+        mode == "--audit-directories" ||
         mode == "--audit-output" ||
         mode == "--audit-negations"
       )
     ) else {
     abort(
-      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--explain-large-root|--diff|--audit|--audit-negations|--audit-output]",
+      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--explain-large-root|--diff|--audit|--audit-negations|--audit-output|--audit-directories]",
     )
   }
   let runner = args[0]
@@ -269,6 +270,8 @@ fn main {
     println(environment.stringify())
     if mode == "--explain-large-root" {
       run_large_root_explain(temp, runner, before, after)
+    } else if mode == "--audit-directories" {
+      run_directory_audit_fixture(temp, runner, before, after)
     } else if mode == "--audit-output" {
       run_audit_output_fixture(temp, runner, before, after)
     } else if mode == "--audit-negations" {

@@ -250,3 +250,67 @@ test "audit invalidates cached ancestor decisions between SDK calls" {
   rules.rules.push(reopened.rules[0])
   assert_eq(rules.audit().error_count, 0)
 }
+
+///|
+test "indexed blockers preserve last rule across fixed prefixes, names and wildcards" {
+  let input = StringBuilder()
+  input.write_string("!warmup/a/b/c/x\n")
+  for i in 0..<64 {
+    input.write_string("!packages/project-\{i}/out/keep.js\n")
+  }
+  input.write_string(
+    "out/\n!packages/project-1/out/\npackages/project-2/o?t/\n",
+  )
+  input.write_string("packages/project-3/out/\n**/project-3/[o]ut/\n")
+  input.write_string("packages/project-4/\n!packages/project-5/**\n")
+  let report = @sievepath.RuleSet::from_gitignore(input.to_string())
+    .unwrap()
+    .audit()
+  let errors = report.findings.filter(f => {
+    f.kind == @sievepath.UnreachableNegation
+  })
+  assert_eq(errors.length(), 62)
+  assert_eq(errors[0].source.line, 2)
+  assert_eq(errors[0].related_source.unwrap().raw_line, "out/")
+  assert_eq(errors[1].source.line, 4)
+  assert_eq(
+    errors[1].related_source.unwrap().raw_line,
+    "packages/project-2/o?t/",
+  )
+  assert_eq(errors[2].related_source.unwrap().raw_line, "**/project-3/[o]ut/")
+  assert_eq(errors[3].related_source.unwrap().raw_line, "packages/project-4/")
+  assert_eq(errors[4].source.line, 8)
+  assert_eq(errors[61].source.line, 65)
+}
+
+///|
+test "indexed scoped rules preserve Unicode, escapes, case handling and directory ownership" {
+  let scoped = StringBuilder()
+  for i in 0..<40 {
+    scoped.write_string("irrelevant-\{i}/\n")
+  }
+  scoped.write_string("!probe/a/b/c/test\n/资源/LOGS/\n!资源/logs/x\n")
+  scoped.write_string(
+    "图📁/\n!其他/图📁/x\nliteral\\*/\n!literal\\*/x\n",
+  )
+  scoped.write_string("!cache/\n!cache/keep\n")
+  let files = [
+    @sievepath.RuleFileInput::new(".gitignore", "", "子/cache/\n"),
+    @sievepath.RuleFileInput::new("子/.gitignore", "子", scoped.to_string()),
+    @sievepath.RuleFileInput::new("另/.gitignore", "另", "!资源/logs/x\n"),
+  ]
+  for sensitive in [true, false] {
+    let options = @sievepath.EvalOptions::new(case_sensitive=sensitive)
+    let report = @sievepath.RuleSet::from_files(files, options~)
+      .unwrap()
+      .audit()
+    let errors = report.findings.filter(f => {
+      f.kind == @sievepath.UnreachableNegation
+    })
+    let lines = errors.map(f => f.related_source.unwrap().line)
+    assert_eq(lines, if sensitive { [44, 46] } else { [42, 44, 46] })
+    assert_true(
+      errors.all(f => f.related_source.unwrap().file == "子/.gitignore"),
+    )
+  }
+}
