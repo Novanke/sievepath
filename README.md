@@ -26,7 +26,7 @@
 在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
 
 ```sh
-moon add Novanke/sievepath@0.1.14
+moon add Novanke/sievepath@0.1.15
 ```
 
 在需要使用的包的 `moon.pkg` 中导入：
@@ -114,7 +114,12 @@ node _build/js/release/build/cmd/main/main.js audit .gitignore --strict
 
 # 4. 修改忽略规则前，预览对真实目录树的影响差异（新增忽略 / 重新纳入）
 node _build/js/release/build/cmd/main/main.js diff --before old.gitignore --after new.gitignore --dir . --json
+
+# 5. 只预览 app/.gitignore 的修改，同时应用其他目录中的规则
+node _build/js/release/build/cmd/main/main.js diff --dir . --scope app --before old.gitignore --after new.gitignore --json
 ```
+
+`--scope` 指定相对 `--dir` 的实际目录，根目录用 `--scope .`。目录名使用扫描时的准确拼写。两份快照分别覆盖该目录的 `.gitignore`，其他已发现的 `.gitignore` 参与两次求值。新增或删除规则文件时可以用空文件表示其中一种状态。两次求值使用同一组现有路径，快照规则的来源显示为被替换的 `.gitignore` 路径。
 
 ---
 

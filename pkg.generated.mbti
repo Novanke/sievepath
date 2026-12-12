@@ -114,6 +114,7 @@ pub struct EvalOptions {
 }
 pub fn EvalOptions::default() -> Self
 pub fn EvalOptions::new(prune_ignored_dirs? : Bool, case_sensitive? : Bool) -> Self
+pub fn EvalOptions::normalize_scope_path(Self, String) -> Result[String, PathError]
 pub fn EvalOptions::with_posix_paths(Self) -> Self
 
 #derive(Eq, @debug.Debug)

@@ -127,18 +127,22 @@ fn explain_directory(
 }
 
 ///|
+fn read_rule_snapshot(file_path : String) -> Result[String, String] {
+  read_text_file(file_path).map_err(error => {
+    "failed to read rule file '" + file_path + "': " + error
+  })
+}
+
+///|
 fn load_single_rule_file(
   file_path : String,
   options : @sieve.EvalOptions,
 ) -> Result[@sieve.RuleSet, String] {
-  match read_text_file(file_path) {
-    Err(e) => Err("failed to read rule file '" + file_path + "': " + e)
-    Ok(content) =>
-      match @sieve.RuleSet::from_gitignore(content, file=file_path, options~) {
-        Ok(rs) => Ok(rs)
-        Err(e) => Err(e.message())
-      }
-  }
+  read_rule_snapshot(file_path).bind(content => {
+    @sieve.RuleSet::from_gitignore(content, file=file_path, options~).map_err(error => {
+      error.message()
+    })
+  })
 }
 
 ///|
@@ -163,7 +167,7 @@ fn print_usage() -> Unit {
     #|  sievepath filter <dir> [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--show-ignored] [--json]
     #|  sievepath explain <dir> <path> [--is-dir] [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--json]
     #|  sievepath audit <path...> [--ignore-name <name>] [--flat] [--case-insensitive] [--strict] [--json]
-    #|  sievepath diff --before <file> --after <file> --dir <dir> [--flat] [--case-insensitive] [--json]
+    #|  sievepath diff --before <file> --after <file> --dir <dir> [--scope <relative-dir>] [--flat] [--case-insensitive] [--json]
   println(help)
 }
 
@@ -395,10 +399,31 @@ fn run_audit(args : Array[String]) -> Int32 {
 }
 
 ///|
+fn compare_single_rule_files(
+  dir : String,
+  before_file : String,
+  after_file : String,
+  options : @sieve.EvalOptions,
+) -> Result[@sieve.ImpactReport, String] {
+  let before = match load_single_rule_file(before_file, options) {
+    Ok(before) => before
+    Err(error) => return Err(error)
+  }
+  let after = match load_single_rule_file(after_file, options) {
+    Ok(after) => after
+    Err(error) => return Err(error)
+  }
+  scan_real_dir(dir, "", visit_paths=true).map(scanned => {
+    @sieve.compare_rulesets(before, after, scanned.entries)
+  })
+}
+
+///|
 fn run_diff(args : Array[String]) -> Int32 {
   let mut before_file = ""
   let mut after_file = ""
   let mut dir = ""
+  let mut scope : String? = None
   let mut flat = false
   let mut case_insensitive = false
   let mut as_json = false
@@ -414,6 +439,9 @@ fn run_diff(args : Array[String]) -> Int32 {
       i = i + 2
     } else if a == "--dir" && i + 1 < args.length() {
       dir = args[i + 1]
+      i = i + 2
+    } else if a == "--scope" && i + 1 < args.length() {
+      scope = Some(args[i + 1])
       i = i + 2
     } else if a == "--flat" {
       flat = true
@@ -437,28 +465,22 @@ fn run_diff(args : Array[String]) -> Int32 {
   }
 
   let options = cli_eval_options(flat, case_insensitive)
-  let before_rs = match load_single_rule_file(before_file, options) {
-    Ok(rs) => rs
-    Err(e) => {
-      host_write_stderr(e)
+  let impact = match scope {
+    None => compare_single_rule_files(dir, before_file, after_file, options)
+    Some(scope) =>
+      read_rule_snapshot(before_file).bind(before => {
+        read_rule_snapshot(after_file).bind(after => {
+          compare_scoped_directory(dir, scope, before, after, options)
+        })
+      })
+  }
+  let report = match impact {
+    Ok(report) => report
+    Err(error) => {
+      host_write_stderr(error)
       return 1
     }
   }
-  let after_rs = match load_single_rule_file(after_file, options) {
-    Ok(rs) => rs
-    Err(e) => {
-      host_write_stderr(e)
-      return 1
-    }
-  }
-  let scanned = match scan_real_dir(dir, "", visit_paths=true) {
-    Ok(s) => s
-    Err(e) => {
-      host_write_stderr(e)
-      return 1
-    }
-  }
-  let report = @sieve.compare_rulesets(before_rs, after_rs, scanned.entries)
   if as_json {
     println(report.to_json_string())
   } else {

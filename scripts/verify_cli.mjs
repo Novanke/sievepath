@@ -256,6 +256,23 @@ try {
     ["packages/api/schema.gen.ts", "packages/web/routes.gen.ts"],
   );
 
+  // Scoped diff inherits the parent ignore and the child's exception.
+  writeFile("scoped-diff/.gitignore", "app/**\n");
+  writeFile("scoped-diff/app/dist/.gitignore", "!keep.wasm\n");
+  for (const item of ["restore.txt", "dist/keep.wasm", "dist/drop.wasm"]) {
+    writeFile("scoped-diff/app/" + item, "fixture\n");
+  }
+  const scopedDiff = runCli([
+    "diff", "--dir", path.join(tmpRoot, "scoped-diff"), "--scope", "./app/",
+    "--before", writeFile("rules/app-old", "!restore.txt\n"),
+    "--after", writeFile("rules/app-new", "!dist/\n"), "--json",
+  ]);
+  assert.equal(scopedDiff.status, 0, scopedDiff.stderr);
+  const scopedImpact = JSON.parse(scopedDiff.stdout);
+  assert.deepEqual(scopedImpact.newly_ignored.map(x => x.path), ["app/restore.txt"]);
+  assert.deepEqual(scopedImpact.newly_included.map(x => x.path), ["app/dist", "app/dist/keep.wasm"]);
+  assert.equal(scopedImpact.newly_included[1].after.reason.source.file, "app/dist/.gitignore");
+
   // 7. 错误输入防护（不存在路径与越界路径返回非零退出码）
   const badPathRes = runCli(["explain", repoDir, "../escape.txt"]);
   assert.equal(badPathRes.status, 1);
@@ -317,7 +334,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (18 end-to-end scenarios).");
+  console.log("CLI verification passed (19 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

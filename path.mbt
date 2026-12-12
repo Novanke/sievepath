@@ -158,6 +158,15 @@ pub fn normalize_scope_dir(raw : String) -> Result[Array[String], PathError] {
 }
 
 ///|
+/// 按当前路径选项规范化规则作用域。仓库根目录表示为空字符串。
+pub fn EvalOptions::normalize_scope_path(
+  self : EvalOptions,
+  raw : String,
+) -> Result[String, PathError] {
+  self.normalize_scope(raw).map(join_segments)
+}
+
+///|
 fn EvalOptions::normalize_scope(
   self : EvalOptions,
   raw : String,

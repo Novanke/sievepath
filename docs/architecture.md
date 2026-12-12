@@ -157,3 +157,11 @@ v0.1.14 的 `explain`（含 `--rules`）复用一个 64 KiB 字节缓冲区顺�
 | 排在相关规则文件之后，仅需读至末尾 | 86 → 58 ms | 122.7 → 44.1 MiB | 123.0 → 44.1 MiB |
 
 所有计时样例的完整 JSON SHA-256 与旧版一致，另有 6 条路径解释逐字节一致。两组目标规则编号分别为 `[1, 4, 122887, 122888]` 和 `[1, 4, 6, 7]`，来源行号都是 `[2, 2, 3, 5]`。CLI 回归强制按单字节读取，核对跨块 UTF-8、BOM、CRLF、末行和读取失败的诊断顺序。
+
+## 13. 作用域级规则变更预览
+
+`diff --scope <relative-dir>` 扫描同一棵目录树一次。MoonBit 按目录发现位置插入新旧规则快照，只替换指定作用域的 `.gitignore`，并按作用域深度和同深度发现顺序编译两套规则。JSON 字段、变更分组和组内顺序沿用 `ImpactReport`。省略 `--scope` 时，两份快照分别作为独立的根规则求值。
+
+真实目录回归用根 `.gitignore` 中的 `app/**` 忽略内容，再把 `app/.gitignore` 从 `!restore.txt` 改为 `!dist/`。报告应将 `app/restore.txt` 列为新增忽略，并将 `app/dist` 和 `app/dist/keep.wasm` 列为重新纳入。具体文件由未修改的 `app/dist/.gitignore` 中的 `!keep.wasm` 放行。同目录的 `drop.wasm` 仍被忽略。
+
+在 Git 2.54.0.windows.1 下分别写入两份快照，用 `git check-ignore --no-index` 检查五条路径，两类变更列表与 CLI 相同。也将同一真实目录的原单文件命令与 v0.1.14 对照，完整 JSON 逐字节一致。
