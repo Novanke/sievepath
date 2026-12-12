@@ -184,9 +184,14 @@ fn run_fixture(
 ///|
 fn main {
   let args = arguments()
-  guard args.length() == 3 || (args.length() == 4 && args[3] == "--explain") else {
+  let mode = if args.length() == 4 { args[3] } else { "" }
+  guard args.length() == 3 ||
+    (
+      args.length() == 4 &&
+      (mode == "--explain" || mode == "--explain-many-rules")
+    ) else {
     abort(
-      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain]",
+      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules]",
     )
   }
   let runner = args[0]
@@ -203,12 +208,29 @@ fn main {
       "cpu": Json::string(host[2]),
     }
     println(environment.stringify())
-    let run = if args.length() == 4 { run_explain_fixture } else { run_fixture }
-    println(
-      run(temp, "shared-parents", 128, 256, runner, before, after).stringify(),
-    )
-    println(
-      run(temp, "sparse-parents", 6000, 1, runner, before, after).stringify(),
-    )
+    if mode == "--explain-many-rules" {
+      println(
+        run_many_rules_fixture(
+          temp, "large-rule-files", 128, 384, runner, before, after,
+        ).stringify(),
+      )
+      println(
+        run_many_rules_fixture(
+          temp, "many-rule-files", 1024, 40, runner, before, after,
+        ).stringify(),
+      )
+    } else {
+      let run = if mode == "--explain" {
+        run_explain_fixture
+      } else {
+        run_fixture
+      }
+      println(
+        run(temp, "shared-parents", 128, 256, runner, before, after).stringify(),
+      )
+      println(
+        run(temp, "sparse-parents", 6000, 1, runner, before, after).stringify(),
+      )
+    }
   })
 }

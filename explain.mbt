@@ -17,6 +17,74 @@ pub struct ExplainDetail {
 }
 
 ///|
+/// 规则文件作用域或单路径解释目标不合法。
+#derive(Eq, Debug)
+pub(all) enum ExplainInputError {
+  InvalidScope(PathError)
+  InvalidTarget(PathError)
+}
+
+///|
+pub fn ExplainInputError::message(self : ExplainInputError) -> String {
+  match self {
+    InvalidScope(error) => error.message()
+    InvalidTarget(error) => "invalid path: " + error.message()
+  }
+}
+
+///|
+/// 从多份规则文件直接解释一个路径，保留完整规则集的规则编号。
+/// 只编译目标作用域的规则。较早的其他作用域仅校验语法以分配编号。
+pub fn explain_from_files(
+  files : Array[RuleFileInput],
+  path : String,
+  is_dir~ : Bool = false,
+  options~ : EvalOptions = EvalOptions::default(),
+) -> Result[ExplainDetail, ExplainInputError] {
+  let ordered = match ordered_rule_files(files, options) {
+    Ok(ordered) => ordered
+    Err(error) => return Err(InvalidScope(error))
+  }
+  let target = match options.normalize_entry(path, is_dir~) {
+    Ok(target) => target
+    Err(error) => return Err(InvalidTarget(error))
+  }
+  let case_sensitive = options.case_sensitive
+  let gitignore = options.prune_ignored_dirs
+  // Later scopes cannot affect any returned rule ID, even if they contain valid rules.
+  let mut limit = ordered.length()
+  while limit > 0 {
+    if target.has_child_scope(ordered[limit - 1].0, case_sensitive~) {
+      break
+    }
+    limit -= 1
+  }
+  let rules : Array[CompiledRule] = []
+  let mut next_id = 1
+  for index in 0..<limit {
+    let (scope, _, file) = ordered[index]
+    if target.has_child_scope(scope, case_sensitive~) {
+      next_id = compile_ordered_rule_file(
+        file,
+        scope,
+        next_id,
+        rules,
+        None,
+        gitignore~,
+      )
+    } else {
+      for line in rule_lines(file.content) {
+        if rule_line_has_id(line, gitignore~) {
+          next_id += 1
+        }
+      }
+    }
+  }
+  let ruleset : RuleSet = { rules, parse_issues: [], options, }
+  Ok(ruleset.explain_normalized_detailed(target))
+}
+
+///|
 /// 返回最终决定该路径裁定的规则来源；若默认保留则返回 `None`。
 pub fn PathDecision::effective_rule(self : PathDecision) -> RuleSource? {
   match self.reason {
@@ -46,10 +114,16 @@ pub fn RuleSet::explain_detailed(
   path : String,
   is_dir~ : Bool = false,
 ) -> Result[ExplainDetail, PathError] {
-  let norm = match self.options.normalize_entry(path, is_dir~) {
-    Err(e) => return Err(e)
-    Ok(p) => p
-  }
+  self.options
+  .normalize_entry(path, is_dir~)
+  .map(norm => self.explain_normalized_detailed(norm))
+}
+
+///|
+fn RuleSet::explain_normalized_detailed(
+  self : RuleSet,
+  norm : NormalizedPath,
+) -> ExplainDetail {
   let decision = self.evaluate_normalized(norm)
   let blocked_negations : Array[CompiledRule] = []
   match decision.reason {
@@ -66,7 +140,7 @@ pub fn RuleSet::explain_detailed(
       }
     _ => ()
   }
-  Ok({ decision, blocked_negations, })
+  { decision, blocked_negations, }
 }
 
 ///|

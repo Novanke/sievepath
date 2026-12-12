@@ -214,14 +214,12 @@ fn run_explain(args : Array[String]) -> Int32 {
   }
 
   let options = cli_eval_options(flat, case_insensitive)
-  let rules = if rules_override != "" {
-    match load_single_rule_file(rules_override, options) {
-      Ok(rs) => rs
-      Err(e) => {
-        host_write_stderr(e)
-        return 1
-      }
-    }
+  let detail = if rules_override != "" {
+    load_single_rule_file(rules_override, options).bind(rules => {
+      rules
+      .explain_detailed(target_path, is_dir~)
+      .map_err(error => "invalid path: " + error.message())
+    })
   } else {
     let scanned = match scan_real_dir(dir, ignore_name, visit_paths=false) {
       Ok(s) => s
@@ -230,18 +228,17 @@ fn run_explain(args : Array[String]) -> Int32 {
         return 1
       }
     }
-    match @sieve.RuleSet::from_files(scanned.rule_files, options~) {
-      Ok(rs) => rs
-      Err(e) => {
-        host_write_stderr(e.message())
-        return 1
-      }
-    }
+    @sieve.explain_from_files(
+      scanned.rule_files,
+      target_path,
+      is_dir~,
+      options~,
+    ).map_err(error => error.message())
   }
 
-  match rules.explain_detailed(target_path, is_dir~) {
+  match detail {
     Err(e) => {
-      host_write_stderr("invalid path: " + e.message())
+      host_write_stderr(e)
       1
     }
     Ok(detail) => {

@@ -48,24 +48,69 @@ pub struct PathDecision {
 
 ///|
 /// 跳过文件开头的 UTF-8 BOM，再按 `\n` 切分规则文本行。
-fn split_lines(content : String) -> Array[String] {
-  let lines : Array[String] = []
-  let buf = StringBuilder()
+fn rule_lines(content : String) -> Iter[StringView] {
   // BOM 属于文件编码。后续出现的 U+FEFF 仍是规则内容。
   let text = content.strip_prefix("\u{FEFF}").unwrap_or(content.exact_view())
-  for c in text {
-    if c == '\n' {
-      lines.push(buf.to_string())
-      buf.reset()
-    } else {
-      buf.write_char(c)
+  text.split("\n")
+}
+
+///|
+fn ordered_rule_files(
+  files : Array[RuleFileInput],
+  options : EvalOptions,
+) -> Result[Array[(Array[String], Int32, RuleFileInput)], PathError] {
+  let normalized_files : Array[(Array[String], Int32, RuleFileInput)] = []
+  for idx = 0; idx < files.length(); idx = idx + 1 {
+    let f = files[idx]
+    match options.normalize_scope(f.scope_dir) {
+      Err(e) => return Err(e)
+      Ok(scope_segs) => normalized_files.push((scope_segs, idx, f))
     }
   }
-  let tail = buf.to_string()
-  if !tail.is_empty() || lines.is_empty() {
-    lines.push(tail)
+  // 按作用域深度排序，原始输入序号决定同深度文件的顺序。
+  normalized_files.sort_by((a, b) => {
+    let by_depth = a.0.length().compare(b.0.length())
+    if by_depth == 0 {
+      a.1.compare(b.1)
+    } else {
+      by_depth
+    }
+  })
+  Ok(normalized_files)
+}
+
+///|
+fn compile_ordered_rule_file(
+  file_input : RuleFileInput,
+  scope_segs : Array[String],
+  first_id : Int32,
+  rules : Array[CompiledRule],
+  parse_issues : Array[ParseIssue]?,
+  gitignore~ : Bool,
+) -> Int32 {
+  let canonical_scope = join_segments(scope_segs)
+  let mut next_id = first_id
+  for line_idx, line in rule_lines(file_input.content).iter2() {
+    let raw_line = line.to_owned()
+    let src = RuleSource::new(
+      file_input.file,
+      canonical_scope,
+      line_idx + 1,
+      raw_line,
+    )
+    match parse_rule_line(raw_line, next_id, src, scope_segs, gitignore~) {
+      Blank | Comment => ()
+      Rule(compiled) => {
+        rules.push(compiled)
+        next_id += 1
+      }
+      Invalid(err_src, err) =>
+        if parse_issues is Some(issues) {
+          issues.push({ source: err_src, error: err, })
+        }
+    }
   }
-  lines
+  next_id
 }
 
 ///|
@@ -75,57 +120,22 @@ pub fn RuleSet::from_files(
   files : Array[RuleFileInput],
   options~ : EvalOptions = EvalOptions::default(),
 ) -> Result[RuleSet, PathError] {
-  let normalized_files : Array[(Array[String], Int32, RuleFileInput)] = []
-  for idx = 0; idx < files.length(); idx = idx + 1 {
-    let f = files[idx]
-    match options.normalize_scope(f.scope_dir) {
-      Err(e) => return Err(e)
-      Ok(scope_segs) => normalized_files.push((scope_segs, idx, f))
-    }
+  let ordered = match ordered_rule_files(files, options) {
+    Ok(ordered) => ordered
+    Err(error) => return Err(error)
   }
-  // 插入排序：按作用域深度升序，同深度保持调用方传入顺序（完全稳定）
-  for i = 1; i < normalized_files.length(); i = i + 1 {
-    let key = normalized_files[i]
-    let mut j = i - 1
-    while j >= 0 && normalized_files[j].0.length() > key.0.length() {
-      normalized_files[j + 1] = normalized_files[j]
-      j = j - 1
-    }
-    normalized_files[j + 1] = key
-  }
-
   let rules : Array[CompiledRule] = []
   let parse_issues : Array[ParseIssue] = []
   let mut next_id = 1
-  for item in normalized_files {
-    let (scope_segs, _, file_input) = item
-    let canonical_scope = join_segments(scope_segs)
-    let lines = split_lines(file_input.content)
-    for line_idx = 0; line_idx < lines.length(); line_idx = line_idx + 1 {
-      let raw_line = lines[line_idx]
-      let src = RuleSource::new(
-        file_input.file,
-        canonical_scope,
-        line_idx + 1,
-        raw_line,
-      )
-      match
-        parse_rule_line(
-          raw_line,
-          next_id,
-          src,
-          scope_segs,
-          gitignore=options.prune_ignored_dirs,
-        ) {
-        Blank | Comment => ()
-        Rule(compiled) => {
-          rules.push(compiled)
-          next_id = next_id + 1
-        }
-        Invalid(err_src, err) =>
-          parse_issues.push({ source: err_src, error: err, })
-      }
-    }
+  for (scope, _, file) in ordered {
+    next_id = compile_ordered_rule_file(
+      file,
+      scope,
+      next_id,
+      rules,
+      Some(parse_issues),
+      gitignore=options.prune_ignored_dirs,
+    )
   }
   Ok({ rules, parse_issues, options, })
 }

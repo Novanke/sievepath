@@ -12,6 +12,8 @@ pub fn compare_rulesets_paths(RuleSet, RuleSet, Array[String]) -> ImpactReport
 
 pub fn compile_rule(String) -> Result[CompiledRule, PatternError]
 
+pub fn explain_from_files(Array[RuleFileInput], String, is_dir? : Bool, options? : EvalOptions) -> Result[ExplainDetail, ExplainInputError]
+
 pub fn filter_json_chunks((Int32, Int32, Int32), (Iter[String], Iter[String], Iter[String])) -> Iter[String]
 
 pub fn glob_match(String, String, is_dir? : Bool, case_sensitive? : Bool) -> Result[Bool, String]
@@ -117,6 +119,13 @@ pub struct ExplainDetail {
 }
 pub fn ExplainDetail::to_json_string(Self) -> String
 pub fn ExplainDetail::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub(all) enum ExplainInputError {
+  InvalidScope(PathError)
+  InvalidTarget(PathError)
+}
+pub fn ExplainInputError::message(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct FilterReport {

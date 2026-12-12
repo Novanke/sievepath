@@ -6,6 +6,8 @@ package "Novanke/sievepath/dev/benchmark_filter"
 // Errors
 
 // Types and methods
+type ExplainFixture
+
 type Sample
 
 // Type aliases

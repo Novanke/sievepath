@@ -100,7 +100,7 @@ fn is_glob_escapable(c : Char) -> Bool {
 
 ///|
 /// 剥离行尾的 `\r` 以及未转义的尾随空格。
-fn strip_trailing_unescaped_spaces(raw : String) -> Array[Char] {
+fn strip_trailing_unescaped_spaces(raw : StringView) -> Array[Char] {
   let chars = raw.to_array()
   let mut end = chars.length()
   if end > 0 && chars[end - 1] == '\r' {
@@ -119,11 +119,8 @@ fn strip_trailing_unescaped_spaces(raw : String) -> Array[Char] {
     }
     end = end - 1
   }
-  let out : Array[Char] = []
-  for i = 0; i < end; i = i + 1 {
-    out.push(chars[i])
-  }
-  out
+  chars.truncate(end)
+  chars
 }
 
 ///|
@@ -178,14 +175,14 @@ fn posix_class_items(name : String) -> Array[CharClassItem]? {
 }
 
 ///|
-/// 将单个模式段编译为词法单元序列。
-fn compile_segment_atoms(
+/// 校验单个模式段，需要编译时才保留词法单元。
+fn scan_segment_atoms(
   chars : Array[Char],
   start : Int32,
   end : Int32,
+  output : Array[SegmentAtom]?,
   gitignore~ : Bool,
-) -> Result[(Array[SegmentAtom], Bool, Bool), PatternError] {
-  let atoms : Array[SegmentAtom] = []
+) -> Result[(Bool, Bool), PatternError] {
   let mut has_bs_hint = false
   let mut has_posix_class = false
   let mut i = start
@@ -199,16 +196,21 @@ fn compile_segment_atoms(
       if !is_glob_escapable(next) {
         has_bs_hint = true
       }
-      atoms.push(Literal(next))
+      if output is Some(atoms) {
+        atoms.push(Literal(next))
+      }
       i = i + 2
     } else if c == '*' {
       // 合并连续 `*` 以保持词法表示规范且避免冗余状态
-      if atoms.is_empty() || atoms[atoms.length() - 1] != AnySeq {
+      if output is Some(atoms) &&
+        (atoms.is_empty() || atoms[atoms.length() - 1] != AnySeq) {
         atoms.push(AnySeq)
       }
       i = i + 1
     } else if c == '?' {
-      atoms.push(AnyChar)
+      if output is Some(atoms) {
+        atoms.push(AnyChar)
+      }
       i = i + 1
     } else if c == '[' {
       let class_start = i
@@ -311,19 +313,25 @@ fn compile_segment_atoms(
       }
       if !recognized {
         // An unknown name makes the Git pattern match nothing, even if negated.
-        atoms.push(CharClass(false, []))
+        if output is Some(atoms) {
+          atoms.push(CharClass(false, []))
+        }
       } else {
         if items.is_empty() {
           return Err(EmptyCharClass(class_start))
         }
-        atoms.push(CharClass(negated, items))
+        if output is Some(atoms) {
+          atoms.push(CharClass(negated, items))
+        }
       }
     } else {
-      atoms.push(Literal(c))
+      if output is Some(atoms) {
+        atoms.push(Literal(c))
+      }
       i = i + 1
     }
   }
-  Ok((atoms, has_bs_hint, has_posix_class))
+  Ok((has_bs_hint, has_posix_class))
 }
 
 ///|
@@ -436,12 +444,73 @@ fn compile_rule_line(
   scope_segments : Array[String],
   gitignore~ : Bool,
 ) -> ParsedLine {
+  let pattern = { segments: [], posix_segments: Map([]), has_bs_hint: false, }
+  match scan_rule_line(raw_line[:], Some(pattern), gitignore~) {
+    Ok(BlankSyntax) => Blank
+    Ok(CommentSyntax) => Comment
+    Ok(RuleSyntax(action, anchored, dir_only)) =>
+      Rule({
+        id,
+        source,
+        scope_segments,
+        action,
+        dir_only,
+        anchored,
+        normalized_pattern: render_pattern_segments(
+          pattern.segments,
+          anchored,
+          dir_only,
+          pattern.posix_segments,
+        ),
+        segments: pattern.segments,
+        has_backslash_hint: pattern.has_bs_hint,
+        git_byte_segments: None,
+      })
+    Err(error) => Invalid(source, error)
+  }
+}
+
+///|
+priv struct PatternOutput {
+  segments : Array[PatternSegment]
+  posix_segments : Map[Int32, String]
+  mut has_bs_hint : Bool
+}
+
+///|
+priv enum RuleLineSyntax {
+  BlankSyntax
+  CommentSyntax
+  RuleSyntax(RuleAction, Bool, Bool)
+}
+
+///|
+/// 使用与完整编译相同的语法，判断该行是否占用全局规则编号。
+fn rule_line_has_id(raw_line : StringView, gitignore~ : Bool) -> Bool {
+  if scan_rule_line(raw_line, None, gitignore~) is Ok(RuleSyntax(_, _, _)) {
+    if !gitignore || !raw_line.iter().any(c => c > '\u{007F}') {
+      return true
+    }
+    let text = raw_line.to_owned()
+    let projected = String::from_iter(utf8_matching_units(text))
+    scan_rule_line(projected[:], None, gitignore~) is Ok(RuleSyntax(_, _, _))
+  } else {
+    false
+  }
+}
+
+///|
+fn scan_rule_line(
+  raw_line : StringView,
+  output : PatternOutput?,
+  gitignore~ : Bool,
+) -> Result[RuleLineSyntax, PatternError] {
   let chars = strip_trailing_unescaped_spaces(raw_line)
   if chars.is_empty() || is_all_whitespace(chars) {
-    return Blank
+    return Ok(BlankSyntax)
   }
   if chars[0] == '#' {
-    return Comment
+    return Ok(CommentSyntax)
   }
 
   let mut start = 0
@@ -451,7 +520,7 @@ fn compile_rule_line(
     start = 1
   }
   if start >= chars.length() {
-    return Invalid(source, EmptyPattern)
+    return Err(EmptyPattern)
   }
 
   let mut end = chars.length()
@@ -476,7 +545,7 @@ fn compile_rule_line(
     end = end - 1
   }
   if start >= end {
-    return Invalid(source, EmptyPattern)
+    return Err(EmptyPattern)
   }
 
   // 检测前导 `/` 并判断是否锚定
@@ -489,7 +558,7 @@ fn compile_rule_line(
     }
   }
   if start >= end {
-    return Invalid(source, EmptyPattern)
+    return Err(EmptyPattern)
   }
 
   // 按未转义的 `/` 切分为原始段范围（跳过字符类 `[...]` 内的字符，并在字符类外切分）
@@ -502,7 +571,7 @@ fn compile_rule_line(
     let c = chars[i]
     if c == '\\' {
       if i + 1 >= end {
-        return Invalid(source, TrailingEscape(i))
+        return Err(TrailingEscape(i))
       }
       if gitignore && !in_class && chars[i + 1] == '/' {
         has_internal_slash = true
@@ -550,54 +619,36 @@ fn compile_rule_line(
     raw_ranges.push((seg_start, end))
   }
   if raw_ranges.is_empty() {
-    return Invalid(source, EmptyPattern)
+    return Err(EmptyPattern)
   }
 
-  let segments : Array[PatternSegment] = []
-  let posix_segments : Map[Int32, String] = Map([])
-  let mut has_bs_hint = false
   for range in raw_ranges {
     let (s, e) = range
     // 严格判断是否为未转义的 `**`
     if e - s == 2 && chars[s] == '*' && chars[s + 1] == '*' {
-      if segments.is_empty() || segments[segments.length() - 1] != GlobStar {
-        segments.push(GlobStar)
+      if output is Some(pattern) && pattern.segments.last() != Some(GlobStar) {
+        pattern.segments.push(GlobStar)
       }
     } else {
-      match compile_segment_atoms(chars, s, e, gitignore~) {
-        Err(err) => return Invalid(source, err)
-        Ok((atoms, bs_hint, has_posix_class)) => {
-          if bs_hint {
-            has_bs_hint = true
+      let atoms = if output is Some(_) { Some([]) } else { None }
+      match scan_segment_atoms(chars, s, e, atoms, gitignore~) {
+        Err(err) => return Err(err)
+        Ok((bs_hint, has_posix_class)) =>
+          if output is Some(pattern) && atoms is Some(items) {
+            pattern.has_bs_hint = pattern.has_bs_hint || bs_hint
+            if has_posix_class {
+              // Keep the named spelling instead of displaying expanded control bytes.
+              pattern.posix_segments[pattern.segments.length()] = String::from_array(
+                chars.exact_view(start=s, end=e),
+              )
+            }
+            pattern.segments.push(Segment(items))
           }
-          if has_posix_class {
-            // Keep the named spelling instead of displaying expanded control bytes.
-            posix_segments[segments.length()] = String::from_array(
-              chars.exact_view(start=s, end=e),
-            )
-          }
-          segments.push(Segment(atoms))
-        }
       }
     }
   }
 
-  let anchored = has_leading_slash || has_internal_slash
-  let normalized_pattern = render_pattern_segments(
-    segments, anchored, dir_only, posix_segments,
-  )
-  Rule({
-    id,
-    source,
-    scope_segments,
-    action,
-    dir_only,
-    anchored,
-    normalized_pattern,
-    segments,
-    has_backslash_hint: has_bs_hint,
-    git_byte_segments: None,
-  })
+  Ok(RuleSyntax(action, has_leading_slash || has_internal_slash, dir_only))
 }
 
 ///|
