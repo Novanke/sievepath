@@ -134,6 +134,7 @@ fn compare_command_trials(
   metrics : String,
   expected_hash : String,
   command : FixedArray[String],
+  exit_code~ : Int32 = 0,
 ) -> (Json, Json) {
   let bundles = [before, after]
   let samples : FixedArray[Array[Sample]] = [[], []]
@@ -147,6 +148,7 @@ fn compare_command_trials(
         output,
         metrics,
         command,
+        exit_code~,
       )
       guard sample.sha256 == expected_hash else {
         abort("Timed CLI JSON differs for \{bundles[index]}")
@@ -242,11 +244,12 @@ fn main {
         mode == "--explain-stream-rules" ||
         mode == "--explain-large-root" ||
         mode == "--diff" ||
-        mode == "--audit"
+        mode == "--audit" ||
+        mode == "--audit-negations"
       )
     ) else {
     abort(
-      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--explain-large-root|--diff|--audit]",
+      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--explain-large-root|--diff|--audit|--audit-negations]",
     )
   }
   let runner = args[0]
@@ -265,6 +268,12 @@ fn main {
     println(environment.stringify())
     if mode == "--explain-large-root" {
       run_large_root_explain(temp, runner, before, after)
+    } else if mode == "--audit-negations" {
+      for scoped in [false, true] {
+        println(
+          run_negation_fixture(temp, runner, before, after, scoped).stringify(),
+        )
+      }
     } else if mode == "--audit" {
       println(run_audit_fixture(temp, runner, before, after).stringify())
     } else if mode == "--diff" {

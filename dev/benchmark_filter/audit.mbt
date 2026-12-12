@@ -150,3 +150,87 @@ fn run_audit_fixture(
     "after": after_summary,
   }
 }
+
+///|
+fn run_negation_fixture(
+  temp : String,
+  runner : String,
+  before : String,
+  after : String,
+  scoped : Bool,
+) -> Json {
+  let name = if scoped { "many-scopes" } else { "shared-root" }
+  let directory = "\{temp}/\{name}"
+  let groups = if scoped { 100 } else { 1 }
+  let files_per_group = 4000 / groups
+  make_directory(directory)
+  let rules = StringBuilder()
+  rules.write_string("assets/private/\n")
+  for n in 0..<files_per_group {
+    rules.write_string("!assets/public/keep-\{n}.png\n")
+  }
+  rules.write_string("!assets/private/item.txt\n")
+  let content = rules.to_string()
+  for group in 0..<groups {
+    let folder = if scoped { "\{directory}/pkg-\{group}" } else { directory }
+    make_directory(folder)
+    write_file("\{folder}/.gitignore", content)
+  }
+  let output = "\{temp}/report.json"
+  let metrics = "\{temp}/metrics.json"
+  let command : FixedArray[String] = ["audit", directory, "--json", "--strict"]
+  let old = measure_command(
+    runner,
+    before,
+    output,
+    metrics,
+    command,
+    exit_code=2,
+  )
+  let current = measure_command(
+    runner,
+    after,
+    output,
+    metrics,
+    command,
+    exit_code=2,
+  )
+  let json = @json.parse(read_file(output)[:]) catch {
+    err => abort(err.to_string())
+  }
+  guard old.sha256 == current.sha256 &&
+    json is Object(report) &&
+    report.get("error_count") == Some(Json::number(groups.to_double())) &&
+    report.get("findings") is Some(Array(findings)) &&
+    findings.length() == groups else {
+    abort("Unexpected negation audit report")
+  }
+  for finding in findings {
+    guard finding is Object(row) &&
+      row.get("kind") == Some(Json::string("unreachable_negation")) &&
+      row.get("source") is Some(Object(source)) &&
+      source.get("scope_dir") is Some(String(scope)) &&
+      row.get("related_source") ==
+      Some(audit_source(scope, 1, "assets/private/")) else {
+      abort("Incorrect negation blocker")
+    }
+  }
+  let (old_stats, new_stats) = compare_command_trials(
+    runner,
+    before,
+    after,
+    output,
+    metrics,
+    old.sha256,
+    command,
+    exit_code=2,
+  )
+  {
+    "fixture": Json::string(name),
+    "ruleFiles": Json::number(groups.to_double()),
+    "rules": Json::number((groups * (files_per_group + 2)).to_double()),
+    "sha256": Json::string(old.sha256),
+    "before": old_stats,
+    "after": new_stats,
+  }
+}

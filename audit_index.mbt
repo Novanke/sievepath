@@ -21,33 +21,51 @@ fn audit_match_key(text : String, case_sensitive : Bool) -> String {
 ///|
 /// Intern each scope by its parent and next segment so scope equality and
 /// covering-scope checks use the same ASCII case policy.
-fn audit_scopes(
+priv struct AuditScopes {
+  parents : Array[Int32]
+  groups : Array[Array[Int32]]
+  children : Map[(Int32, String), Int32]
+  case_sensitive : Bool
+}
+
+///|
+fn AuditScopes::child(
+  self : AuditScopes,
+  parent : Int32,
+  name : String,
+) -> Int32 {
+  let key = (parent, audit_match_key(name, self.case_sensitive))
+  if self.children.get(key) is Some(id) {
+    return id
+  }
+  let id = self.parents.length()
+  self.parents.push(parent)
+  self.groups.push([])
+  self.children[key] = id
+  id
+}
+
+///|
+fn AuditScopes::build(
   rules : Array[CompiledRule],
   case_sensitive : Bool,
-) -> (FixedArray[Int32], Array[Int32], Array[Array[Int32]]) {
+) -> (FixedArray[Int32], AuditScopes) {
   let scope_ids = FixedArray::make(rules.length(), 0)
-  let parents = [-1]
-  let scopes : Array[Array[Int32]] = [[]]
-  let children : Map[(Int32, String), Int32] = Map([])
+  let scopes : AuditScopes = {
+    parents: [-1],
+    groups: [[]],
+    children: Map([]),
+    case_sensitive,
+  }
   for i, rule in rules {
     let mut scope = 0
     for segment in rule.scope_segments {
-      let key = (scope, audit_match_key(segment, case_sensitive))
-      scope = match children.get(key) {
-        Some(child) => child
-        None => {
-          let child = parents.length()
-          parents.push(scope)
-          scopes.push([])
-          children[key] = child
-          child
-        }
-      }
+      scope = scopes.child(scope, segment)
     }
     scope_ids[i] = scope
-    scopes[scope].push(i)
+    scopes.groups[scope].push(i)
   }
-  (scope_ids, parents, scopes)
+  (scope_ids, scopes)
 }
 
 ///|
@@ -204,7 +222,8 @@ fn AuditIndex::index_scope_patterns(
 ///|
 fn AuditIndex::build(
   rules : Array[CompiledRule],
-  case_sensitive : Bool,
+  scope_ids : FixedArray[Int32],
+  scopes : AuditScopes,
 ) -> AuditIndex {
   let n = rules.length()
   let index : AuditIndex = {
@@ -213,10 +232,9 @@ fn AuditIndex::build(
     redundant: FixedArray::make(n, false),
     broad: FixedArray::make(n, false),
   }
-  let (scope_ids, parents, scopes) = audit_scopes(rules, case_sensitive)
-  index.index_scope_coverage(rules, scope_ids, parents)
-  for scope_rules in scopes {
-    index.index_scope_patterns(rules, scope_rules, case_sensitive)
+  index.index_scope_coverage(rules, scope_ids, scopes.parents)
+  for scope_rules in scopes.groups {
+    index.index_scope_patterns(rules, scope_rules, scopes.case_sensitive)
   }
   index
 }

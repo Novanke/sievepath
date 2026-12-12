@@ -190,3 +190,63 @@ test "audit scope coverage respects complete segments and descendant allowlists"
   )
   assert_eq(report.findings[3].related_source.unwrap().line, 2)
 }
+
+///|
+test "audit reuses the final directory verdict while preserving spelling and source" {
+  let files = [
+    @sievepath.RuleFileInput::new(
+      ".gitignore", "", "Src/\n!src/\nSRC/out/\n!src/OUT/a.txt\n!Src/out/b.txt\n",
+    ),
+    @sievepath.RuleFileInput::new("src/.gitignore", "src", "out/\n!out/c.txt\n"),
+    @sievepath.RuleFileInput::new(
+      "src/out/.gitignore", "src/out", "!*/\n!d.txt\n",
+    ),
+  ]
+  let opts = @sievepath.EvalOptions::new(case_sensitive=false)
+  let report = @sievepath.RuleSet::from_files(files, options=opts)
+    .unwrap()
+    .audit()
+  let errors = report.findings.filter(f => {
+    f.kind == @sievepath.UnreachableNegation
+  })
+  assert_eq(errors.map(f => f.source.raw_line), [
+    "!src/OUT/a.txt", "!Src/out/b.txt", "!out/c.txt", "!*/", "!d.txt",
+  ])
+  for error in errors {
+    let blocker = error.related_source.unwrap()
+    assert_eq(blocker.file, "src/.gitignore")
+    assert_eq(blocker.line, 1)
+  }
+  assert_true(errors[0].message.contains("'src/OUT'"))
+  assert_true(errors[1].message.contains("'Src/out'"))
+  assert_true(errors[2].message.contains("'src/out'"))
+}
+
+///|
+test "audit stops at the outermost blocker and keeps sibling scopes independent" {
+  let files = [
+    @sievepath.RuleFileInput::new(
+      ".gitignore", "", "a/\na/b/\nc/b/\n!a/b/file\n!c/b/file\n!d/b/file\n!*/b/file\n",
+    ),
+    @sievepath.RuleFileInput::new("c/.gitignore", "c", "!b/\n!b/local\n"),
+    @sievepath.RuleFileInput::new("d/.gitignore", "d", "b/\n"),
+  ]
+  let rules = @sievepath.RuleSet::from_files(files).unwrap()
+  let errors = rules.audit().findings.filter(f => {
+    f.kind == @sievepath.UnreachableNegation
+  })
+  assert_eq(errors.length(), 2)
+  assert_eq(errors[0].source.line, 4)
+  assert_eq(errors[0].related_source.unwrap().raw_line, "a/")
+  assert_eq(errors[1].source.line, 6)
+  assert_eq(errors[1].related_source.unwrap().file, "d/.gitignore")
+}
+
+///|
+test "audit invalidates cached ancestor decisions between SDK calls" {
+  let rules = @sievepath.RuleSet::from_gitignore("dist/\n!dist/a\n!dist/b\n").unwrap()
+  assert_eq(rules.audit().error_count, 2)
+  let reopened = @sievepath.RuleSet::from_gitignore("!dist/\n").unwrap()
+  rules.rules.push(reopened.rules[0])
+  assert_eq(rules.audit().error_count, 0)
+}

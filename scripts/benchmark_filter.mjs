@@ -17,7 +17,7 @@ if (process.argv[2] === "--measure") {
   createRequire(import.meta.url)(bundle);
 } else {
   const [, , before, after, ...flags] = process.argv;
-  const modes = ["--explain", "--explain-many-rules", "--explain-large-rule-text", "--explain-stream-rules", "--explain-large-root", "--diff", "--audit"];
+  const modes = ["--explain", "--explain-many-rules", "--explain-large-rule-text", "--explain-stream-rules", "--explain-large-root", "--diff", "--audit", "--audit-negations"];
   assert.ok(before && after && (flags.length === 0 || (flags.length === 1 && modes.includes(flags[0]))),
     `usage: node scripts/benchmark_filter.mjs <before.js> <after.js> [${modes.join("|")}]`);
   const parent = fs.realpathSync(os.tmpdir());

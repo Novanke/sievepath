@@ -71,46 +71,87 @@ fn literal_segment_text(seg : PatternSegment) -> String? {
 }
 
 ///|
-/// 提取否定规则所依赖的确定性祖先目录链（包括规则自身所在的作用域目录链，
-/// 以及锚定模式开头连续出现的纯字面目录段）。
-fn deterministic_ancestor_dirs(rule : CompiledRule) -> Array[NormalizedPath] {
-  let dirs : Array[NormalizedPath] = []
-  let acc : Array[String] = []
-
-  // 1. 规则文件所在作用域目录的每一层（包括作用域目录自身）
-  for s in rule.scope_segments {
-    acc.push(s)
-    let seg_copy : Array[String] = []
-    for item in acc {
-      seg_copy.push(item)
-    }
-    let canonical = join_segments(seg_copy)
-    dirs.push({ raw: canonical, canonical, segments: seg_copy, is_dir: true, })
-  }
-
-  // 2. 锚定规则开头除最后一段之外的连续纯字面目录段
-  if rule.anchored && rule.segments.length() > 1 {
-    for i = 0; i < rule.segments.length() - 1; i = i + 1 {
-      match literal_segment_text(rule.segments[i]) {
-        None => break
-        Some(lit) => {
-          acc.push(lit)
-          let seg_copy : Array[String] = []
-          for item in acc {
-            seg_copy.push(item)
-          }
-          let canonical = join_segments(seg_copy)
-          dirs.push({
-            raw: canonical,
-            canonical,
-            segments: seg_copy,
-            is_dir: true,
-          })
-        }
+/// 只有严格祖先作用域内的规则可以匹配目录。每个作用域从后向前找，
+/// 用原始规则下标在作用域之间确定最终生效的规则，无需构建解释链。
+fn AuditScopes::directory_blocker(
+  self : AuditScopes,
+  rules : Array[CompiledRule],
+  parent : Int32,
+  path : Array[String],
+) -> RuleSource? {
+  let mut winner = -1
+  let mut scope = parent
+  let mut depth = path.length() - 1
+  while scope >= 0 {
+    let group = self.groups[scope]
+    for j = group.length() - 1; j >= 0; j = j - 1 {
+      let index = group[j]
+      if index <= winner {
+        break
+      }
+      if rules[index].match_relative(
+          path.exact_view(start=depth),
+          is_dir=true,
+          case_sensitive=self.case_sensitive,
+          gitignore=true,
+        ) {
+        winner = index
+        break
       }
     }
+    scope = self.parents[scope]
+    depth -= 1
   }
-  dirs
+  if winner >= 0 && rules[winner].action == Ignore {
+    Some(rules[winner].source)
+  } else {
+    None
+  }
+}
+
+///|
+/// 作用域和锚定模式的字面前缀共用目录索引。缓存只在本次审计内有效，
+/// 保留每条反选自己的路径拼写，遇到首个被忽略的目录即停止。
+fn AuditScopes::first_blocker(
+  self : AuditScopes,
+  rules : Array[CompiledRule],
+  rule : CompiledRule,
+  cache : Map[Int32, RuleSource?],
+) -> (String, RuleSource)? {
+  let path : Array[String] = []
+  let mut parent = 0
+  let scope_depth = rule.scope_segments.length()
+  let literal_limit = if rule.anchored && rule.segments.length() > 1 {
+    rule.segments.length() - 1
+  } else {
+    0
+  }
+  for depth in 0..<(scope_depth + literal_limit) {
+    let name = if depth < scope_depth {
+      rule.scope_segments[depth]
+    } else {
+      guard literal_segment_text(rule.segments[depth - scope_depth])
+        is Some(name) else {
+        break
+      }
+      name
+    }
+    path.push(name)
+    let child = self.child(parent, name)
+    let blocker = match cache.get(child) {
+      Some(saved) => saved
+      None => {
+        let source = self.directory_blocker(rules, parent, path)
+        cache[child] = source
+        source
+      }
+    }
+    if blocker is Some(source) {
+      return Some((join_segments(path), source))
+    }
+    parent = child
+  }
+  None
 }
 
 ///|
@@ -162,7 +203,12 @@ pub fn RuleSet::audit(self : RuleSet) -> AuditReport {
   }
 
   let n = self.rules.length()
-  let index = AuditIndex::build(self.rules, self.options.case_sensitive)
+  let (scope_ids, scopes) = AuditScopes::build(
+    self.rules,
+    self.options.case_sensitive,
+  )
+  let index = AuditIndex::build(self.rules, scope_ids, scopes)
+  let blockers : Map[Int32, RuleSource?] = Map([])
   for i = 0; i < n; i = i + 1 {
     let rule = self.rules[i]
 
@@ -179,32 +225,24 @@ pub fn RuleSet::audit(self : RuleSet) -> AuditReport {
     }
 
     // 3. 父目录剪枝模式下的不可达否定规则检测
-    if self.options.prune_ignored_dirs && rule.action == Include {
-      let anc_dirs = deterministic_ancestor_dirs(rule)
-      for anc in anc_dirs {
-        let (anc_verdict, anc_reason, _) = self.eval_single_target(anc)
-        if anc_verdict == Ignored {
-          let blocker = match anc_reason {
-            MatchedRule(_, src, _) => Some(src)
-            _ => None
-          }
-          findings.push({
-            severity: Error,
-            kind: UnreachableNegation,
-            source: rule.source,
-            related_source: blocker,
-            message: "negation rule cannot re-include paths because ancestor directory '" +
-            anc.canonical +
-            "' is ignored under directory pruning",
-            suggestion: "ignore contents instead of the directory itself (e.g. '" +
-            anc.canonical +
-            "/*') or unignore '" +
-            anc.canonical +
-            "/' before this rule",
-          })
-          break
-        }
-      }
+    if self.options.prune_ignored_dirs &&
+      rule.action == Include &&
+      scopes.first_blocker(self.rules, rule, blockers)
+      is Some((directory, source)) {
+      findings.push({
+        severity: Error,
+        kind: UnreachableNegation,
+        source: rule.source,
+        related_source: Some(source),
+        message: "negation rule cannot re-include paths because ancestor directory '" +
+        directory +
+        "' is ignored under directory pruning",
+        suggestion: "ignore contents instead of the directory itself (e.g. '" +
+        directory +
+        "/*') or unignore '" +
+        directory +
+        "/' before this rule",
+      })
     }
 
     // 4. 无前置忽略规则的冗余否定检测
