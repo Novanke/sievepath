@@ -76,12 +76,51 @@ fn utf8_matching_units(text : String) -> Iter[Char] {
 }
 
 ///|
+/// Check the literal suffix before paying for character decoding and DP.
+/// ASCII occupies one unit in both the UTF-8 byte and Unicode paths.
+fn match_ascii_literal_tail(
+  atoms : Array[SegmentAtom],
+  text : StringView,
+  case_sensitive : Bool,
+) -> Bool? {
+  let mut atom_index = atoms.length() - 1
+  let mut unit_index = text.length() - 1
+  while atom_index >= 0 {
+    match atoms[atom_index] {
+      Literal(expected) if expected.to_int() <= 0x7f => {
+        if unit_index < 0 {
+          return Some(false)
+        }
+        let unit = text[unit_index].to_int()
+        if unit > 0x7f ||
+          !chars_equal(Int32::unsafe_to_char(unit), expected, case_sensitive) {
+          return Some(false)
+        }
+        atom_index -= 1
+        unit_index -= 1
+      }
+      _ => break
+    }
+  }
+  if atom_index < 0 {
+    Some(unit_index < 0)
+  } else if atom_index == 0 && atoms[0] == AnySeq {
+    Some(true)
+  } else {
+    None
+  }
+}
+
+///|
 fn match_segment_in_mode(
   atoms : Array[SegmentAtom],
   text : String,
   case_sensitive~ : Bool,
   gitignore~ : Bool,
 ) -> Bool {
+  if match_ascii_literal_tail(atoms, text[:], case_sensitive) is Some(result) {
+    return result
+  }
   let m = atoms.length()
   let chars = if gitignore && has_non_ascii(text) {
     utf8_matching_units(text)

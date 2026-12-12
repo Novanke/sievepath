@@ -1,0 +1,5 @@
+options(
+  supported_targets: "js",
+)
+
+pkgtype(kind: "executable")

@@ -57,18 +57,21 @@ extern "js" fn host_walk_dir(
   #|   let skip = "";
   #|   function walk(absDir, relPrefix) {
   #|     const entries = fs.readdirSync(absDir, { withFileTypes: true });
-  #|     entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  #|     if (entries.length > 1) {
+  #|       entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  #|     }
   #|     for (const ent of entries) {
   #|       if (ent.name === ".git") continue;
+  #|       const isDir = ent.isDirectory();
+  #|       if (!isDir && !ent.isFile()) continue;
   #|       const rel = relPrefix === "" ? ent.name : relPrefix + "/" + ent.name;
-  #|       const full = path.join(absDir, ent.name);
-  #|       if (ent.isDirectory()) {
+  #|       if (isDir) {
   #|         if (rel === skip) continue;
   #|         visit(["D", rel]);
-  #|         walk(full, rel);
-  #|       } else if (ent.isFile()) {
+  #|         walk(path.join(absDir, ent.name), rel);
+  #|       } else {
   #|         if (ignoreName !== "" && ent.name === ignoreName) {
-  #|           visit(["R", relPrefix, rel, full]);
+  #|           visit(["R", relPrefix, rel, path.join(absDir, ent.name)]);
   #|         }
   #|         visit(["F", rel]);
   #|       }

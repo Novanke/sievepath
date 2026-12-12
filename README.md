@@ -26,7 +26,7 @@
 在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
 
 ```sh
-moon add Novanke/sievepath@0.1.9
+moon add Novanke/sievepath@0.1.10
 ```
 
 在需要使用的包的 `moon.pkg` 中导入：
@@ -170,9 +170,9 @@ node scripts/verify_cli.mjs
 node scripts/verify_gitignore.mjs
 ```
 
-批量筛选在同一批次内复用父目录的剪枝判定。可用两个版本的 JS 构建产物运行 `node scripts/benchmark_filter.mjs <before.js> <after.js>`，在真实临时目录中同时验证输出一致性并测量耗时和峰值内存。 [实测记录](docs/architecture.md#5-批量筛选实测)
+批量筛选在同一批次内复用父目录的剪枝判定。可用两个版本的 JS 构建产物运行 `node scripts/benchmark_filter.mjs <before.js> <after.js>`。命令先用 MoonBit 工具链构建基准驱动，然后在两组真实临时目录中验证输出一致性并测量耗时和峰值内存。
 
-`filter --json` 保持原有字段、分组顺序和组内顺序，并在标准输出缓冲区满时等待。MoonBit 调用方可通过 `FilterReport::json_chunks()` 按需读取片段，通过 `to_json_string()` 获取完整字符串。 [大目录实测](docs/architecture.md#7-大目录扫描与结果暂存实测)
+`filter --json` 保持原有字段、分组顺序和组内顺序，并在标准输出缓冲区满时等待。MoonBit 调用方可通过 `FilterReport::json_chunks()` 按需读取片段，通过 `to_json_string()` 获取完整字符串。 [多目录与大目录实测](docs/architecture.md#8-多目录筛选实测)
 
 ---
 
@@ -192,6 +192,7 @@ sievepath/
 ├── *_test.mbt             # 覆盖核心功能与边界压力的完整黑盒测试套件
 ├── examples/              # filter_sdk / audit_sdk / impact_sdk 三个双后端可运行示例
 ├── cmd/main/              # 纯 MoonBit Node.js 离线 CLI 工具
+├── dev/benchmark_filter/  # 真实目录性能与输出对照的 MoonBit 驱动
 ├── scripts/               # CLI 端到端验证和 Git 差异测试
 ├── docs/architecture.md   # 核心算法复杂度与语义边界说明
 └── .github/workflows/ci.yml

@@ -12,7 +12,8 @@ fn scan_filter_rules(
     if row[0] == "R" {
       rule_rows.push(row)
     } else {
-      spool.append_path(row)
+      // A real file name cannot contain NUL, even when it contains LF.
+      spool.append_path(row[0] + row[1] + "\u{0000}")
     }
   })
   if error != "" {
@@ -89,7 +90,12 @@ fn spool_filter_results(
     }
     let entries = []
     for row in rows {
-      entries.push(@sieve.PathEntry::new(row[1], is_dir=row[0] == "D"))
+      entries.push(
+        @sieve.PathEntry::new(
+          row.exact_view(start=1).to_owned(),
+          is_dir=row.has_prefix("D"),
+        ),
+      )
     }
     let report = rules.filter_entries(entries)
     if as_json {

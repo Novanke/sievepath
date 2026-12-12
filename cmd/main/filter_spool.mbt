@@ -95,14 +95,14 @@ extern "js" fn with_filter_spool(run : (FilterSpool) -> Int32) -> Int32 =
   #|     let input = "", cursor = 0;
   #|     const code = run({
   #|       directory,
-  #|       appendPath: record => paths.append(JSON.stringify(record) + "\n"),
+  #|       appendPath: record => paths.append(record),
   #|       readPaths: () => {
   #|         const batch = [];
   #|         while (batch.length < 512) {
-  #|           const newline = input.indexOf("\n", cursor);
-  #|           if (newline !== -1) {
-  #|             batch.push(JSON.parse(input.slice(cursor, newline)));
-  #|             cursor = newline + 1;
+  #|           const boundary = input.indexOf("\0", cursor);
+  #|           if (boundary !== -1) {
+  #|             batch.push(input.slice(cursor, boundary));
+  #|             cursor = boundary + 1;
   #|           } else {
   #|             const tail = input.slice(cursor);
   #|             const more = paths.read();
@@ -181,14 +181,14 @@ extern "js" fn FilterSpool::directory(self : FilterSpool) -> String =
 ///|
 extern "js" fn FilterSpool::append_path(
   self : FilterSpool,
-  record : FixedArray[String],
+  record : String,
 ) -> Unit =
   #| (spool, record) => spool.appendPath(record)
 
 ///|
 extern "js" fn FilterSpool::read_paths(
   self : FilterSpool,
-) -> FixedArray[FixedArray[String]] =
+) -> FixedArray[String] =
   #| spool => spool.readPaths()
 
 ///|

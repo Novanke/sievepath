@@ -133,6 +133,11 @@ try {
   } else {
     writeFile("posix/name\\part.txt", "literal\n");
     writeFile("posix/name/part.txt", "nested\n");
+    writeFile("posix/line\nbreak.txt", "newline in file name\n");
+    const filter = runCli(["filter", path.join(tmpRoot, "posix"), "--json"]);
+    assert.equal(filter.status, 0, filter.stderr);
+    const paths = JSON.parse(filter.stdout).included.map(entry => entry.path);
+    assert.deepEqual(paths, ["line\nbreak.txt", "name", "name/part.txt", "name\\part.txt"]);
     const oldRules = writeFile("rules/posix-before", "name/part.txt\n");
     const newRules = writeFile("rules/posix-after", "name\\\\part.txt\n");
     const changes = runCli([

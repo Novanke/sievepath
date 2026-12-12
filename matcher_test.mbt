@@ -56,6 +56,38 @@ test "glob_match respects case sensitivity option including char ranges" {
 }
 
 ///|
+test "literal suffixes handle empty prefixes, escapes, and ASCII case folding" {
+  assert_true(@sievepath.match_segment_atoms([], ""))
+  assert_false(@sievepath.match_segment_atoms([], "a"))
+  assert_false(@sievepath.match_segment_atoms([@sievepath.Literal('a')], ""))
+  assert_eq(@sievepath.glob_match("file.log", "xfile.log"), Ok(false))
+  assert_eq(@sievepath.glob_match("*.log", ".log"), Ok(true))
+  assert_eq(@sievepath.glob_match("*\\*.log", "🦊*.log"), Ok(true))
+  assert_eq(@sievepath.glob_match("*\\*.log", "🦊x.log"), Ok(false))
+  assert_eq(@sievepath.glob_match("*.LOG", "🦊.log"), Ok(false))
+  assert_eq(
+    @sievepath.glob_match("*.LOG", "🦊.log", case_sensitive=false),
+    Ok(true),
+  )
+  assert_eq(
+    @sievepath.glob_match("É*.LOG", "é.log", case_sensitive=false),
+    Ok(false),
+  )
+}
+
+///|
+test "a folded ASCII suffix preserves the wildcard unit in each matching mode" {
+  let options = @sievepath.EvalOptions::new(case_sensitive=false)
+  let rules = @sievepath.RuleSet::from_gitignore("?.LOG\n", options~).unwrap()
+  assert_eq(rules.is_ignored("a.log"), Ok(true))
+  assert_eq(rules.is_ignored("🦊.log"), Ok(false))
+  assert_eq(
+    @sievepath.glob_match("?.LOG", "🦊.log", case_sensitive=false),
+    Ok(true),
+  )
+}
+
+///|
 test "ReDoS-free DP matcher completes pathological patterns deterministically" {
   // 经典回溯灾难输入：大量 `*` 叠加不匹配尾字符，朴素递归会在指数时间卡死
   let pat = "a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b"
