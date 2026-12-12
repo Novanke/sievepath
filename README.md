@@ -3,7 +3,7 @@
 [![CI](https://github.com/Novanke/sievepath/actions/workflows/ci.yml/badge.svg)](https://github.com/Novanke/sievepath/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 
-`sievepath` 是一个纯原创、零第三方依赖的 MoonBit 路径匹配与多层级联忽略规则引擎，支持 **Wasm GC** 与 **JavaScript** 双后端，并提供开箱即用的离线命令行工具。
+`sievepath` 是一个零第三方依赖的 MoonBit 路径匹配与多层级联忽略规则引擎，支持 **Wasm GC** 与 **JavaScript** 双后端，并提供开箱即用的离线命令行工具。
 
 除了基础的 Glob / `.gitignore` 布尔匹配外，`sievepath` 聚焦真实工程中最常遇到的四个痛点：
 1. **杜绝回溯灾难（ReDoS-Free）**：段内通配（`*`, `?`, `[a-z]`, `[!0-9]`）与跨目录通配（`**`）均采用滚动布尔动态规划（Thompson NFA 前沿）实现，最坏时间复杂度严格多项式受控，免疫指数级回溯卡死。
@@ -17,29 +17,36 @@
 
 - **MoonBit 编译器**：`moonc >= 1.0.0-rc1`（本地开发与 CI 实测通过 `v1.0.0-rc1`）
 - **Node.js**：`>= 22.16`（仅运行 JavaScript 后端产物与离线 CLI 时需要）
-- **Git** 仅用于运行对照测试。SDK 和 CLI 运行时无需 Git。
+- **Git** 用于检出源码、检查接口变更和运行对照测试。SDK 和 CLI 运行时无需 Git。
 
 ---
 
 ## 安装方式
 
-在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.22`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
-moon add Novanke/sievepath@0.1.21
+moon new --user demo sieve_demo
+cd sieve_demo
+moon add Novanke/sievepath@0.1.22
+mkdir app
 ```
 
-在需要使用的包的 `moon.pkg` 中导入：
+在 `app/moon.pkg` 中写入以下内容。集成到已有库包时只需添加 `import`，示例的 `pkgtype` 用于可执行入口。
 
 ```moonbit
 import {
   "Novanke/sievepath" @sieve,
 }
+
+pkgtype(kind: "executable")
 ```
 
 ---
 
 ## 快速上手（SDK 最小示例）
+
+将以下代码保存为 `app/main.mbt`。
 
 ```moonbit
 fn main {
@@ -62,9 +69,23 @@ fn main {
 }
 ```
 
+在 `sieve_demo` 根目录运行以下命令。两次输出都应包含 `glob hit: true`、`Verdict: ignored` 和 `[error][unreachable_negation]`。示例刻意忽略整个 `dist/`，因此审计会指出子文件反选被父目录阻断，示例程序正常退出。
+
+```sh
+moon run app --target wasm-gc --release --deny-warn
+moon run app --target js --release --deny-warn
+```
+
 ---
 
 ## 内置可运行场景示例
+
+下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
+
+```sh
+git clone --branch v0.1.22 --depth 1 https://github.com/Novanke/sievepath.git
+cd sievepath
+```
 
 仓库提供 3 个覆盖不同实用场景的完整可执行示例，均支持 `wasm-gc` 与 `js` 双后端运行：
 
@@ -113,11 +134,15 @@ node _build/js/release/build/cmd/main/main.js explain . _build/js/release/build/
 node _build/js/release/build/cmd/main/main.js audit .gitignore --strict
 
 # 4. 修改忽略规则前，预览对真实目录树的影响差异（新增忽略 / 重新纳入）
-node _build/js/release/build/cmd/main/main.js diff --before old.gitignore --after new.gitignore --dir . --json
+node _build/js/release/build/cmd/main/main.js diff --before examples/cli/before.ignore --after examples/cli/after.ignore --dir examples --json
 
-# 5. 只预览 app/.gitignore 的修改，同时应用其他目录中的规则
-node _build/js/release/build/cmd/main/main.js diff --dir . --scope app --before old.gitignore --after new.gitignore --json
+# 5. 只预览 filter_sdk/.gitignore 的修改，同时应用其他目录中的规则
+node _build/js/release/build/cmd/main/main.js diff --dir examples --scope filter_sdk --before examples/cli/before.ignore --after examples/cli/after.ignore --json
 ```
+
+示例快照将忽略规则从 `main.mbt` 改为 `moon.pkg`。第 4 条命令会在三个 SDK 目录中分别新增忽略 `moon.pkg`，重新纳入 `main.mbt`。第 5 条仅影响 `filter_sdk` 下这两个文件。
+
+带值选项必须给出非空值。以 `--` 开头的路径可加 `./` 前缀。参数不完整时 CLI 返回 1。审计发现错误或严格模式下发现警告时返回 2。
 
 `--scope` 指定相对 `--dir` 的实际目录，根目录用 `--scope .`。目录名使用扫描时的准确拼写。两份快照分别覆盖该目录的 `.gitignore`，其他已发现的 `.gitignore` 参与两次求值。新增或删除规则文件时可以用空文件表示其中一种状态。两次求值使用同一组现有路径，快照规则的来源显示为被替换的 `.gitignore` 路径。
 
@@ -176,6 +201,7 @@ moon run examples/audit_sdk --target js --release --deny-warn
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 moon run examples/impact_sdk --target js --release --deny-warn
 node scripts/verify_cli.mjs
+node scripts/verify_readme.mjs
 node scripts/verify_gitignore.mjs
 ```
 
@@ -237,4 +263,4 @@ sievepath/
 
 Copyright 2026 Novanke.
 
-本项目为纯原创实现，采用 OSI 认可的 **Apache License 2.0** 开源许可证发布，完整条款见 [LICENSE](LICENSE)。
+本项目以 Git 忽略规则语义为参考，使用 MoonBit 实现匹配与审计逻辑，采用 OSI 认可的 **Apache License 2.0** 开源许可证发布，完整条款见 [LICENSE](LICENSE)。

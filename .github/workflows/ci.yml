@@ -81,5 +81,7 @@ jobs:
           moon run examples/impact_sdk --target wasm-gc --release --deny-warn
           moon run examples/impact_sdk --target js --release --deny-warn
           node scripts/verify_cli.mjs
+      - name: Verify README examples and Apache-2.0 license
+        run: node scripts/verify_readme.mjs
       - name: Compare default ignore decisions with Git
         run: node scripts/verify_gitignore.mjs

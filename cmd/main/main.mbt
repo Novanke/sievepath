@@ -160,6 +160,12 @@ fn print_usage() -> Unit {
 }
 
 ///|
+/// 防止遗漏参数值时吞掉后续开关，尤其是审计的 --strict。
+fn has_option_value(args : Array[String], i : Int32) -> Bool {
+  i + 1 < args.length() && args[i + 1] != "" && !args[i + 1].has_prefix("--")
+}
+
+///|
 fn run_filter(args : Array[String]) -> Int32 {
   let mut dir = ""
   let mut ignore_name = ".gitignore"
@@ -172,10 +178,10 @@ fn run_filter(args : Array[String]) -> Int32 {
   let mut i = 1
   while i < args.length() {
     let a = args[i]
-    if a == "--ignore-name" && i + 1 < args.length() {
+    if a == "--ignore-name" && has_option_value(args, i) {
       ignore_name = args[i + 1]
       i = i + 2
-    } else if a == "--rules" && i + 1 < args.length() {
+    } else if a == "--rules" && has_option_value(args, i) {
       rules_override = args[i + 1]
       i = i + 2
     } else if a == "--flat" {
@@ -235,10 +241,10 @@ fn run_explain(args : Array[String]) -> Int32 {
     if a == "--is-dir" {
       is_dir = true
       i = i + 1
-    } else if a == "--ignore-name" && i + 1 < args.length() {
+    } else if a == "--ignore-name" && has_option_value(args, i) {
       ignore_name = args[i + 1]
       i = i + 2
-    } else if a == "--rules" && i + 1 < args.length() {
+    } else if a == "--rules" && has_option_value(args, i) {
       rules_override = args[i + 1]
       i = i + 2
     } else if a == "--flat" {
@@ -312,7 +318,7 @@ fn run_audit(args : Array[String]) -> Int32 {
   let mut i = 1
   while i < args.length() {
     let a = args[i]
-    if a == "--ignore-name" && i + 1 < args.length() {
+    if a == "--ignore-name" && has_option_value(args, i) {
       ignore_name = args[i + 1]
       i = i + 2
     } else if a == "--flat" {
@@ -396,16 +402,16 @@ fn run_diff(args : Array[String]) -> Int32 {
   let mut i = 1
   while i < args.length() {
     let a = args[i]
-    if a == "--before" && i + 1 < args.length() {
+    if a == "--before" && has_option_value(args, i) {
       before_file = args[i + 1]
       i = i + 2
-    } else if a == "--after" && i + 1 < args.length() {
+    } else if a == "--after" && has_option_value(args, i) {
       after_file = args[i + 1]
       i = i + 2
-    } else if a == "--dir" && i + 1 < args.length() {
+    } else if a == "--dir" && has_option_value(args, i) {
       dir = args[i + 1]
       i = i + 2
-    } else if a == "--scope" && i + 1 < args.length() {
+    } else if a == "--scope" && has_option_value(args, i) {
       scope = Some(args[i + 1])
       i = i + 2
     } else if a == "--flat" {

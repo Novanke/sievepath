@@ -257,6 +257,20 @@ try {
     }
   }
 
+  // Missing values must not silently consume a mode or disable a CI gate.
+  for (const args of [
+    ["audit", warningDir, "--ignore-name", "--strict"],
+    ["audit", warningDir, "--ignore-name", ""],
+    ["filter", repoDir, "--ignore-name", "--json"],
+    ["explain", repoDir, "debug.log", "--rules", "--flat"],
+    ["diff", "--before", cleanFile, "--after", cleanFile, "--dir", repoDir, "--scope", "--json"],
+  ]) {
+    const invalid = runCli(args);
+    assert.equal(invalid.status, 1);
+    assert.equal(invalid.stdout, "");
+    assert.match(invalid.stderr, /unknown or incomplete option/);
+  }
+
   // 6. diff 子命令（量化修改规则前后对真实目录的影响）
   const beforeFile = writeFile("rules/before.gitignore", "dist/\n*.log\n");
   const afterFile = writeFile("rules/after.gitignore", "dist/**\n!dist/keep.wasm\n*.log\n*.gen.ts\n");
@@ -362,7 +376,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (20 end-to-end scenarios).");
+  console.log("CLI verification passed (21 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });
