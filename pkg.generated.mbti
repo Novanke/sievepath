@@ -12,6 +12,8 @@ pub fn compare_rulesets_paths(RuleSet, RuleSet, Array[String]) -> ImpactReport
 
 pub fn compile_rule(String) -> Result[CompiledRule, PatternError]
 
+pub fn[E] explain_from_chunks(Array[RuleFileLocation], String, read~ : (Int32, ((String) -> Unit)?) -> Result[Unit, E], is_dir? : Bool, options? : EvalOptions) -> Result[ExplainDetail, ExplainReadError[E]]
+
 pub fn explain_from_files(Array[RuleFileInput], String, is_dir? : Bool, options? : EvalOptions) -> Result[ExplainDetail, ExplainInputError]
 
 pub fn[E] explain_from_reader(Array[RuleFileLocation], String, read~ : (Int32) -> Result[String, E], is_dir? : Bool, options? : EvalOptions) -> Result[ExplainDetail, ExplainReadError[E]]

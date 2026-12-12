@@ -26,6 +26,43 @@ extern "js" fn host_read_file(path : String) -> String =
   #| }
 
 ///|
+/// 复用一个字节缓冲区读取规则文件，解码器保留跨块的 UTF-8 字节。
+extern "js" fn host_rule_reader() -> (String, Bool, (String) -> Unit) -> String =
+  #| () => {
+  #|   const fs = require("node:fs");
+  #|   const { StringDecoder } = require("node:string_decoder");
+  #|   const buffer = Buffer.allocUnsafe(64 * 1024);
+  #|   const message = e => e && e.message ? e.message : String(e);
+  #|   return (file, decode, emit) => {
+  #|     let fd;
+  #|     let failure = "";
+  #|     try {
+  #|       fd = fs.openSync(file, "r");
+  #|       const decoder = decode ? new StringDecoder("utf8") : null;
+  #|       for (;;) {
+  #|         const length = fs.readSync(fd, buffer, 0, buffer.length, null);
+  #|         if (length === 0) break;
+  #|         if (decoder) {
+  #|           const text = decoder.write(buffer.subarray(0, length));
+  #|           if (text !== "") emit(text);
+  #|         }
+  #|       }
+  #|       if (decoder) {
+  #|         const tail = decoder.end();
+  #|         if (tail !== "") emit(tail);
+  #|       }
+  #|     } catch (e) {
+  #|       failure = message(e);
+  #|     } finally {
+  #|       if (fd !== undefined) {
+  #|         try { fs.closeSync(fd); } catch (e) { if (!failure) failure = message(e); }
+  #|       }
+  #|     }
+  #|     return failure;
+  #|   };
+  #| }
+
+///|
 extern "js" fn host_uses_windows_paths() -> Bool =
   #| () => process.platform === "win32"
 

@@ -19,6 +19,10 @@ extern "js" fn write_file(file : String, content : String) -> Unit =
   #| (file, content) => { require("node:fs").writeFileSync(file, content, "utf8"); }
 
 ///|
+extern "js" fn append_file(file : String, content : String) -> Unit =
+  #| (file, content) => { require("node:fs").appendFileSync(file, content, "utf8"); }
+
+///|
 extern "js" fn read_file(file : String) -> String =
   #| file => require("node:fs").readFileSync(file, "utf8")
 

@@ -18,9 +18,9 @@ if (process.argv[2] === "--measure") {
   createRequire(import.meta.url)(bundle);
 } else {
   const [, , before, after, ...flags] = process.argv;
-  const modes = ["--explain", "--explain-many-rules", "--explain-large-rule-text"];
+  const modes = ["--explain", "--explain-many-rules", "--explain-large-rule-text", "--explain-stream-rules"];
   assert.ok(before && after && (flags.length === 0 || (flags.length === 1 && modes.includes(flags[0]))),
-    "usage: node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text]");
+    "usage: node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules]");
   const parent = fs.realpathSync(os.tmpdir());
   const buildDir = fs.mkdtempSync(path.join(parent, "sievepath-bench-build-"));
   try {

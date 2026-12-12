@@ -191,11 +191,12 @@ fn main {
       (
         mode == "--explain" ||
         mode == "--explain-many-rules" ||
-        mode == "--explain-large-rule-text"
+        mode == "--explain-large-rule-text" ||
+        mode == "--explain-stream-rules"
       )
     ) else {
     abort(
-      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text]",
+      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules]",
     )
   }
   let runner = args[0]
@@ -212,7 +213,13 @@ fn main {
       "cpu": Json::string(host[2]),
     }
     println(environment.stringify())
-    if mode == "--explain-large-rule-text" {
+    if mode == "--explain-stream-rules" {
+      for before_target in [true, false] {
+        println(
+          run_stream_rules_fixture(temp, runner, before, after, before_target).stringify(),
+        )
+      }
+    } else if mode == "--explain-large-rule-text" {
       println(
         run_many_rules_fixture(
           temp,

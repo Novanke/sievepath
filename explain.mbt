@@ -147,6 +147,27 @@ pub fn[E] explain_from_reader(
   is_dir~ : Bool = false,
   options~ : EvalOptions = EvalOptions::default(),
 ) -> Result[ExplainDetail, ExplainReadError[E]] {
+  explain_from_chunks(
+    files,
+    path,
+    read=(index, emit) => {
+      read(index).map(content => if emit is Some(write) { write(content) })
+    },
+    is_dir~,
+    options~,
+  )
+}
+
+///|
+/// 按输入顺序读取规则文件，接收已解码文本块并在成功读完后完成解释。
+/// 传给 read 的回调为 None 时，调用方只需读完文件以报告读取错误。
+pub fn[E] explain_from_chunks(
+  files : Array[RuleFileLocation],
+  path : String,
+  read~ : (Int32, ((String) -> Unit)?) -> Result[Unit, E],
+  is_dir~ : Bool = false,
+  options~ : EvalOptions = EvalOptions::default(),
+) -> Result[ExplainDetail, ExplainReadError[E]] {
   let plan = match
     prepare_explain(
       files.length(),
@@ -159,7 +180,7 @@ pub fn[E] explain_from_reader(
     Err(error) => {
       // Match read-all callers: a failed read takes precedence over input errors.
       for index in 0..<files.length() {
-        if read(index) is Err(cause) {
+        if read(index, None) is Err(cause) {
           return Err(RuleReadFailed(index, cause))
         }
       }
@@ -173,30 +194,43 @@ pub fn[E] explain_from_reader(
   let contributions = FixedArray::make(plan.limit, Counted(0))
   let gitignore = options.prune_ignored_dirs
   for index in 0..<files.length() {
-    let content = match read(index) {
-      Ok(content) => content
-      Err(error) => return Err(RuleReadFailed(index, error))
-    }
     let rank = ranks[index]
     if rank < 0 {
+      if read(index, None) is Err(error) {
+        return Err(RuleReadFailed(index, error))
+      }
       continue
     }
     let (scope, _) = plan.ordered[rank]
-    if plan.target.has_child_scope(scope, case_sensitive=options.case_sensitive) {
-      let location = files[index]
-      let input = RuleFileInput::new(location.file, location.scope_dir, content)
-      let rules = []
-      let _ = compile_ordered_rule_file(
-        input,
+    let relevant = plan.target.has_child_scope(
+      scope,
+      case_sensitive=options.case_sensitive,
+    )
+    let file_rules : Array[CompiledRule] = []
+    let mut count = 0
+    let visit_line = if relevant {
+      file_rule_compiler(
+        files[index].file,
         scope,
         1,
-        rules,
+        file_rules,
         None,
         gitignore~,
       )
-      contributions[rank] = Compiled(rules)
     } else {
-      contributions[rank] = Counted(count_valid_rule_lines(content, gitignore~))
+      (_, line) => if rule_line_has_id(line, gitignore~) { count += 1 }
+    }
+    let outcome = visit_streamed_rule_lines(
+      emit => read(index, Some(emit)),
+      visit_line,
+    )
+    if outcome is Err(error) {
+      return Err(RuleReadFailed(index, error))
+    }
+    contributions[rank] = if relevant {
+      Compiled(file_rules)
+    } else {
+      Counted(count)
     }
   }
   let rules : Array[CompiledRule] = []

@@ -505,12 +505,12 @@ fn scan_rule_line(
   output : PatternOutput?,
   gitignore~ : Bool,
 ) -> Result[RuleLineSyntax, PatternError] {
+  if raw_line.has_prefix("#") {
+    return Ok(CommentSyntax)
+  }
   let chars = strip_trailing_unescaped_spaces(raw_line)
   if chars.is_empty() || is_all_whitespace(chars) {
     return Ok(BlankSyntax)
-  }
-  if chars[0] == '#' {
-    return Ok(CommentSyntax)
   }
 
   let mut start = 0

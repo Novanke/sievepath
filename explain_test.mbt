@@ -180,3 +180,47 @@ test "reader error takes precedence over invalid scope and target" {
   assert_eq(read_order, [0, 1])
   assert_eq(result, Err(@sievepath.RuleReadFailed(1, "read failed")))
 }
+
+///|
+test "decoded rule chunks preserve rule bytes, line numbers, and drain order" {
+  let locations = [
+    @sievepath.RuleFileLocation::new(".gitignore", ""),
+    @sievepath.RuleFileLocation::new("a/.gitignore", "a"),
+    @sievepath.RuleFileLocation::new("dist/.gitignore", "dist"),
+    @sievepath.RuleFileLocation::new("z/.gitignore", "z"),
+  ]
+  let chunks = [
+    ["", "\u{FEFF}*.l", "og\r", "\ndist/", "\r", "\n"],
+    ["#comment\n[\n", "*.tmp"],
+    ["\u{FEFF}!样", "例.log\r", "\n\n", "!\u{FEFF}keep.log"],
+    ["*.log\n"],
+  ]
+  let reads : Array[(Int32, Bool)] = []
+  let streamed = @sievepath.explain_from_chunks(locations, "dist/样例.log", read=(
+    index,
+    sink,
+  ) => {
+    reads.push((index, sink is Some(_)))
+    if sink is Some(emit) {
+      for text in chunks[index] {
+        emit(text)
+      }
+    }
+    (Ok(()) : Result[Unit, String])
+  }).unwrap()
+  let files = []
+  for i, location in locations.iter2() {
+    files.push(
+      @sievepath.RuleFileInput::new(
+        location.file,
+        location.scope_dir,
+        chunks[i].join(""),
+      ),
+    )
+  }
+  let expected = @sievepath.explain_from_files(files, "dist/样例.log").unwrap()
+  assert_eq(reads, [(0, true), (1, true), (2, true), (3, false)])
+  assert_eq(streamed.to_json_string(), expected.to_json_string())
+  assert_eq(streamed.blocked_negations[0].id, 4)
+  assert_eq(streamed.blocked_negations[0].source.raw_line, "!样例.log\r")
+}

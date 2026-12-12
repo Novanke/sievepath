@@ -88,16 +88,35 @@ fn compile_ordered_rule_file(
   parse_issues : Array[ParseIssue]?,
   gitignore~ : Bool,
 ) -> Int32 {
+  let start = rules.length()
+  let compile_line = file_rule_compiler(
+    file_input.file,
+    scope_segs,
+    first_id,
+    rules,
+    parse_issues,
+    gitignore~,
+  )
+  for line_idx, line in rule_lines(file_input.content).iter2() {
+    compile_line(line_idx + 1, line)
+  }
+  first_id + (rules.length() - start)
+}
+
+///|
+fn file_rule_compiler(
+  file : String,
+  scope_segs : Array[String],
+  first_id : Int32,
+  rules : Array[CompiledRule],
+  parse_issues : Array[ParseIssue]?,
+  gitignore~ : Bool,
+) -> (Int32, StringView) -> Unit {
   let canonical_scope = join_segments(scope_segs)
   let mut next_id = first_id
-  for line_idx, line in rule_lines(file_input.content).iter2() {
+  (line_number, line) => {
     let raw_line = line.to_owned()
-    let src = RuleSource::new(
-      file_input.file,
-      canonical_scope,
-      line_idx + 1,
-      raw_line,
-    )
+    let src = RuleSource::new(file, canonical_scope, line_number, raw_line)
     match parse_rule_line(raw_line, next_id, src, scope_segs, gitignore~) {
       Blank | Comment => ()
       Rule(compiled) => {
@@ -110,7 +129,6 @@ fn compile_ordered_rule_file(
         }
     }
   }
-  next_id
 }
 
 ///|

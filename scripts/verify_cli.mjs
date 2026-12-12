@@ -118,39 +118,66 @@ try {
   const ruleRoot = path.join(tmpRoot, "read-order");
   const rootRule = writeFile("read-order/.gitignore", "*.log\n");
   const deepRule = writeFile("read-order/a/deep/.gitignore", "*.tmp\n");
-  const selectedRule = writeFile("read-order/z/.gitignore", "!keep.log\n");
+  const selectedRule = writeFile("read-order/z/.gitignore", "!keep.log\n# followup\n");
   const lateRule = writeFile("read-order/zz/.gitignore", "*.bak\n");
   const readOrder = [rootRule, deepRule, selectedRule, lateRule];
+  const splitTarget = "\uFEFF🦊.log";
+  const splitRule = writeFile(
+    "byte-boundary/.gitignore",
+    "\uFEFF*.log\r\n# note\r\n[\r\n" + splitTarget + "\r\n!" + splitTarget,
+  );
   const readLog = path.join(tmpRoot, "reads.json");
   const probe = writeFile("probe.cjs", `
     const fs = require("node:fs");
-    const { readFileSync, readdirSync } = fs;
-    const { files, readErrors, scanAt, log } = JSON.parse(process.env.SIEVEPATH_CLI_IO_PROBE);
-    const reads = [];
-    fs.readFileSync = (file, ...args) => {
-      if (files.includes(file)) {
-        reads.push(file);
-        if (readErrors.includes(file)) throw new Error("rule read fault");
+    const { openSync, readSync, closeSync, readdirSync } = fs;
+    const { files, faults, scanAt, log, readSize, closeFault } = JSON.parse(process.env.SIEVEPATH_CLI_IO_PROBE);
+    const opened = [], closed = [], handles = new Map();
+    fs.openSync = (file, ...args) => {
+      const fd = openSync(file, ...args);
+      if (files.includes(file) && args[0] === "r") {
+        opened.push(file);
+        handles.set(fd, { file, reads: 0 });
       }
-      return readFileSync(file, ...args);
+      return fd;
+    };
+    fs.readSync = (fd, ...args) => {
+      const handle = handles.get(fd);
+      if (handle) {
+        if (handle.reads++ === faults[handle.file]) throw new Error("rule read fault");
+        if (readSize) args[2] = Math.min(args[2], readSize);
+      }
+      return readSync(fd, ...args);
+    };
+    fs.closeSync = fd => {
+      closeSync(fd);
+      const handle = handles.get(fd);
+      if (handle) {
+        closed.push(handle.file);
+        handles.delete(fd);
+        if (handle.file === closeFault) throw new Error("rule close fault");
+      }
     };
     fs.readdirSync = (dir, ...args) => {
       if (dir === scanAt) throw new Error("directory scan fault");
       return readdirSync(dir, ...args);
     };
-    process.on("exit", () => fs.writeFileSync(log, JSON.stringify(reads)));
+    process.on("exit", () => fs.writeFileSync(log, JSON.stringify({ opened, closed })));
   `);
-  function probeExplain(target, expectedReads, { readErrors = [], scanAt } = {}) {
+  function probeExplain(target, expectedReads, {
+    dir = ruleRoot, files = readOrder, faults = {}, scanAt, readSize, closeFault,
+  } = {}) {
     const env = {
       ...process.env,
-      SIEVEPATH_CLI_IO_PROBE: JSON.stringify({ files: readOrder, readErrors, scanAt, log: readLog }),
+      SIEVEPATH_CLI_IO_PROBE: JSON.stringify({ files, faults, scanAt, log: readLog, readSize, closeFault }),
     };
-    const result = runCli(["explain", ruleRoot, target, "--json"], env, ["--require", probe]);
-    assert.deepEqual(JSON.parse(fs.readFileSync(readLog, "utf8")), expectedReads);
+    const result = runCli(["explain", dir, target, "--json"], env, ["--require", probe]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(readLog, "utf8")), {
+      opened: expectedReads, closed: expectedReads,
+    });
     return result;
   }
   const scanFault = probeExplain("../bad", [], {
-    readErrors: [deepRule],
+    faults: { [deepRule]: 0 },
     scanAt: path.dirname(lateRule),
   });
   assert.equal(scanFault.status, 1);
@@ -158,17 +185,38 @@ try {
   assert.equal(scanFault.stdout, "");
 
   const readFault = probeExplain("../bad", [rootRule, deepRule], {
-    readErrors: [deepRule, selectedRule],
+    faults: { [deepRule]: 0, [selectedRule]: 0 },
   });
   assert.equal(readFault.status, 1);
   assert.equal(readFault.stderr, "failed to read " + deepRule + ": rule read fault\n");
   assert.equal(readFault.stdout, "");
+
+  const midstreamFault = probeExplain("z/keep.log", readOrder.slice(0, 3), {
+    faults: { [selectedRule]: 1 }, readSize: 10, closeFault: selectedRule,
+  });
+  assert.equal(midstreamFault.status, 1);
+  assert.equal(midstreamFault.stderr, "failed to read " + selectedRule + ": rule read fault\n");
+  assert.equal(midstreamFault.stdout, "");
 
   const orderedExplain = probeExplain("z/keep.log", readOrder);
   assert.equal(orderedExplain.status, 0, orderedExplain.stderr);
   const orderedDecision = JSON.parse(orderedExplain.stdout).decision;
   assert.equal(orderedDecision.verdict, "included");
   assert.deepEqual(orderedDecision.trace.map(step => step.rule_id), [1, 2]);
+
+  const splitExplain = probeExplain(splitTarget, [splitRule], {
+    dir: path.dirname(splitRule), files: [splitRule], readSize: 1,
+  });
+  assert.equal(splitExplain.status, 0, splitExplain.stderr);
+  const splitDecision = JSON.parse(splitExplain.stdout).decision;
+  assert.equal(splitDecision.verdict, "included");
+  assert.deepEqual(splitDecision.trace.map(step => [
+    step.rule_id, step.source.line, step.source.raw_line, step.superseded,
+  ]), [
+    [1, 1, "*.log\r", true],
+    [2, 4, splitTarget + "\r", true],
+    [3, 5, "!" + splitTarget, false],
+  ]);
 
   // 4. audit 子命令（捕获 repo/.gitignore 中的不可达反选，返回退出码 2）
   const auditBad = runCli(["audit", repoDir, "--json"]);
@@ -269,7 +317,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (16 end-to-end scenarios).");
+  console.log("CLI verification passed (18 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

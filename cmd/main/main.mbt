@@ -72,6 +72,30 @@ fn read_scanned_rule_text(parts : FixedArray[String]) -> Result[String, String] 
 }
 
 ///|
+fn open_rule_reader() -> (String, ((String) -> Unit)?) -> Result[Unit, String] {
+  let read = host_rule_reader()
+  (file, emit) => {
+    let error = match emit {
+      Some(write) => read(file, true, write)
+      None => read(file, false, _ => ())
+    }
+    if error == "" {
+      Ok(())
+    } else {
+      Err(error)
+    }
+  }
+}
+
+///|
+fn explain_read_message(error : @sieve.ExplainReadError[String]) -> String {
+  match error {
+    RuleReadFailed(_, message) => message
+    InputFailed(error) => error.message()
+  }
+}
+
+///|
 fn explain_directory(
   dir : String,
   ignore_name : String,
@@ -87,18 +111,19 @@ fn explain_directory(
     return Err(error)
   }
   let locations = rows.map(row => @sieve.RuleFileLocation::new(row[2], row[1]))
-  @sieve.explain_from_reader(
+  let read_chunks = open_rule_reader()
+  @sieve.explain_from_chunks(
     locations,
     target,
-    read=index => read_scanned_rule_text(rows[index]),
+    read=(index, emit) => {
+      let file = rows[index][3]
+      read_chunks(file, emit).map_err(err => {
+        "failed to read " + file + ": " + err
+      })
+    },
     is_dir~,
     options~,
-  ).map_err(error => {
-    match error {
-      RuleReadFailed(_, message) => message
-      InputFailed(error) => error.message()
-    }
-  })
+  ).map_err(explain_read_message)
 }
 
 ///|
@@ -251,11 +276,18 @@ fn run_explain(args : Array[String]) -> Int32 {
 
   let options = cli_eval_options(flat, case_insensitive)
   let detail = if rules_override != "" {
-    load_single_rule_file(rules_override, options).bind(rules => {
-      rules
-      .explain_detailed(target_path, is_dir~)
-      .map_err(error => "invalid path: " + error.message())
-    })
+    let read_chunks = open_rule_reader()
+    @sieve.explain_from_chunks(
+      [@sieve.RuleFileLocation::new(rules_override, "")],
+      target_path,
+      read=(_, emit) => {
+        read_chunks(rules_override, emit).map_err(err => {
+          "failed to read rule file '" + rules_override + "': " + err
+        })
+      },
+      is_dir~,
+      options~,
+    ).map_err(explain_read_message)
   } else {
     explain_directory(dir, ignore_name, target_path, is_dir~, options~)
   }

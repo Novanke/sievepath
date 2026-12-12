@@ -14,6 +14,7 @@ struct ExplainFixture {
 fn validate_explain(
   report_file : String,
   fixture : ExplainFixture,
+  trace_lines : Array[Int32],
 ) -> Array[Json] {
   let text = read_file(report_file)
   let json = @json.parse(text[:]) catch {
@@ -38,6 +39,23 @@ fn validate_explain(
   })
   guard actual == expected else {
     abort("Unexpected trace rule IDs: \{Json::array(actual).stringify()}")
+  }
+  if !trace_lines.is_empty() {
+    let expected_lines = trace_lines.map(line => Json::number(line.to_double()))
+    let actual_lines = trace.map(step => {
+      guard step is Object(fields) &&
+        fields.get("source") is Some(Object(source)) &&
+        source.get("line") is Some(line) else {
+        abort("Expected source line in explain trace")
+      }
+      line
+    })
+    guard actual_lines == expected_lines &&
+      source.get("line") == expected_lines.last() else {
+      abort(
+        "Unexpected trace source lines: \{Json::array(actual_lines).stringify()}",
+      )
+    }
   }
   actual
 }
@@ -79,6 +97,7 @@ fn measure_explain_fixture(
   runner : String,
   before : String,
   after : String,
+  trace_lines~ : Array[Int32] = [],
 ) -> Map[String, Json] {
   let {
     name,
@@ -97,7 +116,7 @@ fn measure_explain_fixture(
   guard before_warm.sha256 == after_warm.sha256 else {
     abort("Warmup explain JSON differs for \{target}")
   }
-  let rule_ids = validate_explain(output, fixture)
+  let rule_ids = validate_explain(output, fixture, trace_lines)
   let (before_summary, after_summary) = compare_trials(
     runner,
     before,
