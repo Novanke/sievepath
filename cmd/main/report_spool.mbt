@@ -1,11 +1,14 @@
 ///|
 #external
-type FilterSpool
+type ReportSpool
 
 ///|
 /// Node owns the temporary files, byte buffers, and stdout lifecycle.
-extern "js" fn with_filter_spool(run : (FilterSpool) -> Int32) -> Int32 =
-  #| (run) => {
+extern "js" fn with_report_spool(
+  command : String,
+  run : (ReportSpool) -> Int32,
+) -> Int32 =
+  #| (command, run) => {
   #|   const fs = require("node:fs");
   #|   const path = require("node:path");
   #|   const os = require("node:os");
@@ -13,11 +16,11 @@ extern "js" fn with_filter_spool(run : (FilterSpool) -> Int32) -> Int32 =
   #|   const blockSize = 64 * 1024;
   #|   let cleanup = () => {};
   #|   const diagnose = (error) => {
-  #|     process.stderr.write("filter: " + (error.message || String(error)) + "\n");
+  #|     process.stderr.write(command + ": " + (error.message || String(error)) + "\n");
   #|   };
   #|   try {
   #|     const tempRoot = fs.realpathSync(os.tmpdir());
-  #|     const directory = fs.mkdtempSync(path.join(tempRoot, "sievepath-filter-"));
+  #|     const directory = fs.mkdtempSync(path.join(tempRoot, "sievepath-" + command + "-"));
   #|     function channel(name) {
   #|       const file = path.join(directory, name);
   #|       let fd, decoder, bytes;
@@ -72,7 +75,7 @@ extern "js" fn with_filter_spool(run : (FilterSpool) -> Int32) -> Int32 =
   #|       };
   #|     }
   #|     const paths = channel("paths");
-  #|     const output = [channel("included"), channel("ignored"), channel("invalid")];
+  #|     const output = [channel("section-0"), channel("section-1"), channel("section-2")];
   #|     let closed = false, started = false;
   #|     cleanup = () => {
   #|       if (closed) return;
@@ -86,7 +89,7 @@ extern "js" fn with_filter_spool(run : (FilterSpool) -> Int32) -> Int32 =
   #|       try { fs.rmdirSync(directory); } catch (error) { failure ??= error; }
   #|       if (failure) throw failure;
   #|     };
-  #|     function failFilter(error) {
+  #|     function failSpool(error) {
   #|       process.exitCode = 1;
   #|       diagnose(error);
   #|       try { cleanup(); } catch (closeError) { diagnose(closeError); }
@@ -127,7 +130,7 @@ extern "js" fn with_filter_spool(run : (FilterSpool) -> Int32) -> Int32 =
   #|           try {
   #|             if (step()) setImmediate(runBatch);
   #|           } catch (error) {
-  #|             failFilter(error);
+  #|             failSpool(error);
   #|           }
   #|         }
   #|         setImmediate(runBatch);
@@ -140,7 +143,7 @@ extern "js" fn with_filter_spool(run : (FilterSpool) -> Int32) -> Int32 =
   #|           if (failed) return;
   #|           failed = true;
   #|           out.removeListener("drain", pump);
-  #|           failFilter(error);
+  #|           failSpool(error);
   #|         }
   #|         function pump() {
   #|           if (failed) return;
@@ -175,45 +178,98 @@ extern "js" fn with_filter_spool(run : (FilterSpool) -> Int32) -> Int32 =
   #| }
 
 ///|
-extern "js" fn FilterSpool::directory(self : FilterSpool) -> String =
+extern "js" fn ReportSpool::directory(self : ReportSpool) -> String =
   #| spool => spool.directory
 
 ///|
-extern "js" fn FilterSpool::append_path(
-  self : FilterSpool,
+extern "js" fn ReportSpool::append_path(
+  self : ReportSpool,
   record : String,
 ) -> Unit =
   #| (spool, record) => spool.appendPath(record)
 
 ///|
-extern "js" fn FilterSpool::read_paths(
-  self : FilterSpool,
+extern "js" fn ReportSpool::read_paths(
+  self : ReportSpool,
 ) -> FixedArray[String] =
   #| spool => spool.readPaths()
 
 ///|
-extern "js" fn FilterSpool::append(
-  self : FilterSpool,
+extern "js" fn ReportSpool::append(
+  self : ReportSpool,
   group : Int32,
   text : String,
 ) -> Unit =
   #| (spool, group, text) => spool.append(group, text)
 
 ///|
-extern "js" fn FilterSpool::read(self : FilterSpool, group : Int32) -> String =
+extern "js" fn ReportSpool::read(self : ReportSpool, group : Int32) -> String =
   #| (spool, group) => spool.read(group)
 
 ///|
-extern "js" fn FilterSpool::schedule(
-  self : FilterSpool,
+extern "js" fn ReportSpool::schedule(
+  self : ReportSpool,
   step : () -> Bool,
 ) -> Unit =
   #| (spool, step) => spool.schedule(step)
 
 ///|
-extern "js" fn FilterSpool::publish(
-  self : FilterSpool,
+extern "js" fn ReportSpool::publish(
+  self : ReportSpool,
   next : () -> String,
   newline : Bool,
 ) -> Unit =
   #| (spool, next, newline) => spool.publish(next, newline)
+
+///|
+fn ReportSpool::append_scan_entry(
+  self : ReportSpool,
+  row : FixedArray[String],
+) -> Unit {
+  // A real file name cannot contain NUL, even when it contains LF.
+  self.append_path(row[0] + row[1] + "\u{0000}")
+}
+
+///|
+fn ReportSpool::read_entries(self : ReportSpool) -> Array[@sieve.PathEntry] {
+  let entries = []
+  for row in self.read_paths() {
+    entries.push(
+      @sieve.PathEntry::new(
+        row.exact_view(start=1).to_owned(),
+        is_dir=row.has_prefix("D"),
+      ),
+    )
+  }
+  entries
+}
+
+///|
+fn ReportSpool::chunks(self : ReportSpool, group : Int32) -> Iter[String] {
+  Iter(() => {
+    let chunk = self.read(group)
+    if chunk == "" {
+      None
+    } else {
+      Some(chunk)
+    }
+  })
+}
+
+///|
+fn append_json_records(
+  spool : ReportSpool,
+  group : Int32,
+  records : Iter[String],
+  count : Int32,
+) -> Int32 {
+  let mut count = count
+  for record in records {
+    if count > 0 {
+      spool.append(group, ",")
+    }
+    spool.append(group, record)
+    count += 1
+  }
+  count
+}

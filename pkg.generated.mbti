@@ -22,6 +22,10 @@ pub fn filter_json_chunks((Int32, Int32, Int32), (Iter[String], Iter[String], It
 
 pub fn glob_match(String, String, is_dir? : Bool, case_sensitive? : Bool) -> Result[Bool, String]
 
+pub fn impact_json_chunks(ImpactCounts, (Iter[String], Iter[String], Iter[String])) -> Iter[String]
+
+pub fn impact_text_chunks(ImpactCounts, (Iter[String], Iter[String])) -> Iter[String]
+
 pub fn join_segments(Array[String]) -> String
 
 pub fn match_path_segments(Array[PatternSegment], Array[String], case_sensitive? : Bool) -> Bool
@@ -149,6 +153,15 @@ pub fn FilterReport::json_records(Self) -> (Iter[String], Iter[String], Iter[Str
 pub fn FilterReport::to_json_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) struct ImpactCounts {
+  total_entries : Int32
+  unchanged_included : Int32
+  unchanged_ignored : Int32
+  newly_ignored : Int32
+  newly_included : Int32
+}
+
+#derive(Eq, @debug.Debug)
 pub struct ImpactReport {
   total_entries : Int32
   newly_ignored : Array[PathImpact]
@@ -157,7 +170,10 @@ pub struct ImpactReport {
   unchanged_ignored : Int32
   invalid_paths : Array[(String, PathError)]
 }
+pub fn ImpactReport::counts(Self) -> ImpactCounts
 pub fn ImpactReport::has_changes(Self) -> Bool
+pub fn ImpactReport::json_records(Self) -> (Iter[String], Iter[String], Iter[String])
+pub fn ImpactReport::text_records(Self) -> (Iter[String], Iter[String])
 pub fn ImpactReport::to_json_string(Self) -> String
 pub fn ImpactReport::to_text(Self) -> String
 

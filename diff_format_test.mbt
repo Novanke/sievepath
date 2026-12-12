@@ -101,3 +101,165 @@ test "diff applies each rule set's path separators and retains tracing" {
   ])
   assert_eq(reversed.newly_ignored[0].path, "box\\item.txt")
 }
+
+///|
+fn assert_impact_matches_explain(
+  before : @sievepath.RuleSet,
+  after : @sievepath.RuleSet,
+  paths : Array[String],
+) -> @sievepath.ImpactReport raise {
+  let report = @sievepath.compare_rulesets_paths(before, after, paths)
+  let invalid = []
+  let mut ignored = 0
+  let mut included = 0
+  let mut stayed_ignored = 0
+  let mut stayed_included = 0
+  for path in paths {
+    let left = match before.explain(path) {
+      Ok(left) => left
+      Err(error) => {
+        invalid.push((path, error))
+        continue
+      }
+    }
+    let right = match after.explain(path) {
+      Ok(right) => right
+      Err(error) => {
+        invalid.push((path, error))
+        continue
+      }
+    }
+    let item = match (left.verdict, right.verdict) {
+      (@sievepath.Included, @sievepath.Ignored) => {
+        let item = report.newly_ignored[ignored]
+        ignored += 1
+        item
+      }
+      (@sievepath.Ignored, @sievepath.Included) => {
+        let item = report.newly_included[included]
+        included += 1
+        item
+      }
+      (@sievepath.Ignored, @sievepath.Ignored) => {
+        stayed_ignored += 1
+        continue
+      }
+      (@sievepath.Included, @sievepath.Included) => {
+        stayed_included += 1
+        continue
+      }
+    }
+    assert_eq((item.path, item.is_dir), (left.path, left.is_dir))
+    assert_eq(item.before, left)
+    assert_eq(item.after, right)
+  }
+  assert_eq(report.total_entries, paths.length())
+  assert_eq(report.newly_ignored.length(), ignored)
+  assert_eq(report.newly_included.length(), included)
+  assert_eq(report.unchanged_ignored, stayed_ignored)
+  assert_eq(report.unchanged_included, stayed_included)
+  assert_eq(report.invalid_paths, invalid)
+  report
+}
+
+///|
+test "diff caches before and after parent decisions independently" {
+  let before = @sievepath.RuleSet::from_gitignore("cache/\n").unwrap()
+  let after = @sievepath.RuleSet::from_gitignore("logs/\n").unwrap()
+  let report = assert_impact_matches_explain(before, after, [
+    "cache/a", "logs/a", "cache/", "logs/", "cache/b", "logs/b", "../bad", "ok",
+  ])
+  assert_eq(report.newly_ignored.length(), 3)
+  assert_eq(report.newly_included.length(), 3)
+  report.newly_included[0].before.trace.clear()
+  report.newly_ignored[0].after.trace.clear()
+  assert_eq(report.newly_included[1].before.trace.length(), 1)
+  assert_eq(report.newly_included[2].before.trace.length(), 1)
+  assert_eq(report.newly_ignored[1].after.trace.length(), 1)
+  assert_eq(report.newly_ignored[2].after.trace.length(), 1)
+}
+
+///|
+test "diff agrees with per-path explanations across asymmetric options" {
+  let before = @sievepath.RuleSet::from_gitignore(
+    "DIST/\n",
+    options=@sievepath.EvalOptions::new(case_sensitive=false),
+  ).unwrap()
+  let after = @sievepath.RuleSet::from_gitignore(
+    "Dist/\n!Dist/keep.txt\n",
+    options=@sievepath.EvalOptions::new(prune_ignored_dirs=false).with_posix_paths(),
+  ).unwrap()
+  let paths = [
+    "Dist/", "Dist/keep.txt", "Dist/drop.txt", "dist/drop.txt", "Dist\\keep.txt",
+    "Dist\\", "dist\\..\\..\\bad",
+  ]
+  let report = assert_impact_matches_explain(before, after, paths)
+  assert_true(report.newly_included.length() > 1)
+  assert_eq(report.invalid_paths.length(), 1)
+  let reversed = assert_impact_matches_explain(after, before, paths)
+  assert_eq(reversed.invalid_paths, report.invalid_paths)
+}
+
+///|
+test "impact output chunks preserve JSON grouping and text line layout" {
+  let before = @sievepath.RuleSet::from_gitignore("input/\n").unwrap()
+  let after = @sievepath.RuleSet::from_gitignore("output/\n").unwrap()
+  let paths = ["input/", "output/", "plain", "../bad"]
+  for i in 0..<300 {
+    paths.push("input/🦊\t\"item-\{i}\".txt")
+    paths.push("output/item-\{i}.txt")
+  }
+  let report = @sievepath.compare_rulesets_paths(before, after, paths)
+  let (ignored, included, invalid) = report.json_records()
+  let chunks = @sievepath.impact_json_chunks(
+    report.counts(),
+    (
+      ignored.intersperse(","),
+      included.intersperse(","),
+      invalid.intersperse(","),
+    ),
+  )
+  let joined = StringBuilder()
+  let mut count = 0
+  for chunk in chunks {
+    assert_false(chunk.is_empty())
+    joined.write_string(chunk)
+    count += 1
+  }
+  let json = joined.to_string()
+  assert_true(count > 1)
+  assert_eq(json, report.to_json_string())
+  assert_true(
+    json.has_prefix(
+      "{\"total_entries\":604,\"unchanged_included\":1,\"unchanged_ignored\":0,\"newly_ignored\":[{\"path\":\"output\",\"is_dir\":true,",
+    ),
+  )
+  assert_true(
+    json.contains("],\"newly_included\":[{\"path\":\"input\",\"is_dir\":true,"),
+  )
+  assert_true(json.contains("\"path\":\"input/🦊\\t\\\"item-299\\\".txt\""))
+  assert_true(
+    json.has_suffix(
+      "],\"invalid_paths\":[{\"raw\":\"../bad\",\"error\":\"path escapes repository root via '..': ../bad\"}]}",
+    ),
+  )
+
+  let (ignored_lines, included_lines) = report.text_records()
+  let text = StringBuilder()
+  for
+    chunk in @sievepath.impact_text_chunks(
+      report.counts(),
+      (ignored_lines, included_lines),
+    ) {
+    text.write_string(chunk)
+  }
+  let result = text.to_string()
+  assert_eq(result, report.to_text())
+  assert_true(
+    result.has_prefix(
+      "Impact across 604 entries: +301 newly ignored, +301 newly included, 1 stayed included, 0 stayed ignored\nNewly ignored:\n  - output/\n  - output/item-0.txt",
+    ),
+  )
+  assert_true(result.contains("\nNewly included:\n  + input/"))
+  assert_true(result.has_suffix("\n  + input/🦊\t\"item-299\".txt"))
+}

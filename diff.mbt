@@ -21,6 +21,28 @@ pub struct ImpactReport {
 }
 
 ///|
+/// 影响报告分组计数，可以独立于路径明细累计。
+#derive(Eq, Debug)
+pub(all) struct ImpactCounts {
+  total_entries : Int32
+  unchanged_included : Int32
+  unchanged_ignored : Int32
+  newly_ignored : Int32
+  newly_included : Int32
+}
+
+///|
+pub fn ImpactReport::counts(self : ImpactReport) -> ImpactCounts {
+  {
+    total_entries: self.total_entries,
+    unchanged_included: self.unchanged_included,
+    unchanged_ignored: self.unchanged_ignored,
+    newly_ignored: self.newly_ignored.length(),
+    newly_included: self.newly_included.length(),
+  }
+}
+
+///|
 /// 判断变更前后的规则集是否在待测路径集上产生了任何裁定差异。
 pub fn ImpactReport::has_changes(self : ImpactReport) -> Bool {
   !self.newly_ignored.is_empty() || !self.newly_included.is_empty()
@@ -41,8 +63,28 @@ pub fn compare_rulesets(
   let mut unchanged_ignored = 0
   let same_separators = before.options.backslash_separator ==
     after.options.backslash_separator
+  let reuse_parents = entries.length() > 1
+  let before_parents = if reuse_parents && before.options.prune_ignored_dirs {
+    Some(Map([]))
+  } else {
+    None
+  }
+  let after_parents = if reuse_parents && after.options.prune_ignored_dirs {
+    Some(Map([]))
+  } else {
+    None
+  }
 
-  for entry in entries {
+  for index, entry in entries.iter2() {
+    // SDK callers may supply the entire path set in one call.
+    if index > 0 && index % 512 == 0 {
+      if before_parents is Some(cache) {
+        cache.clear()
+      }
+      if after_parents is Some(cache) {
+        cache.clear()
+      }
+    }
     let before_path = match
       before.options.normalize_entry(entry.path, is_dir=entry.is_dir) {
       Ok(path) => path
@@ -62,8 +104,8 @@ pub fn compare_rulesets(
         }
       }
     }
-    let d_before = before.evaluate_normalized(before_path)
-    let d_after = after.evaluate_normalized(after_path)
+    let d_before = before.evaluate_with_parents(before_path, before_parents)
+    let d_after = after.evaluate_with_parents(after_path, after_parents)
     match (d_before.verdict, d_after.verdict) {
       (Included, Ignored) =>
         newly_ignored.push({

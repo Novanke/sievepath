@@ -16,34 +16,40 @@ fn diff_scope_path(
 }
 
 ///|
-fn compare_scoped_directory(
+fn scan_scoped_diff_rules(
   dir : String,
   scope : String,
   before_text : String,
   after_text : String,
   options : @sieve.EvalOptions,
-) -> Result[@sieve.ImpactReport, String] {
+  skip_directory : String,
+  visit_entry : (FixedArray[String]) -> Unit,
+) -> Result[(@sieve.RuleSet, @sieve.RuleSet), String] {
   let canonical = match diff_scope_path(scope, options) {
     Ok(canonical) => canonical
     Err(error) => return Err(error)
   }
-  let paths : Array[@sieve.PathEntry] = []
   let shared_rows : Array[FixedArray[String]] = []
   let mut position = if canonical == "" { 0 } else { -1 }
-  let scan_error = host_walk_dir(dir, ".gitignore", "", visit_paths=true, row => {
-    if row[0] == "R" {
-      if row[1] != canonical {
-        shared_rows.push(row)
+  let scan_error = host_walk_dir(
+    dir,
+    ".gitignore",
+    skip_directory,
+    visit_paths=true,
+    row => {
+      if row[0] == "R" {
+        if row[1] != canonical {
+          shared_rows.push(row)
+        }
+      } else {
+        visit_entry(row)
+        if row[0] == "D" && row[1] == canonical {
+          // Same-depth scoped rule files keep the directory discovery order.
+          position = shared_rows.length()
+        }
       }
-    } else {
-      let is_dir = row[0] == "D"
-      paths.push(@sieve.PathEntry::new(row[1], is_dir~))
-      if is_dir && row[1] == canonical {
-        // Same-depth scoped rule files keep the directory discovery order.
-        position = shared_rows.length()
-      }
-    }
-  })
+    },
+  )
   if scan_error != "" {
     return Err(scan_error)
   }
@@ -71,6 +77,6 @@ fn compare_scoped_directory(
     logical_file, canonical, after_text,
   )
   @sieve.RuleSet::from_files(shared, options~)
-  .map(after => @sieve.compare_rulesets(before, after, paths))
+  .map(after => (before, after))
   .map_err(error => error.message())
 }

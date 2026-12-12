@@ -124,3 +124,17 @@ test "scoped diff keeps POSIX literal backslashes in the selected directory" {
     assert_true(report.newly_ignored.is_empty())
   }
 }
+
+///|
+fn compare_scoped_directory(
+  dir : String,
+  scope : String,
+  before_text : String,
+  after_text : String,
+  options : @sieve.EvalOptions,
+) -> Result[@sieve.ImpactReport, String] {
+  let entries : Array[@sieve.PathEntry] = []
+  scan_scoped_diff_rules(dir, scope, before_text, after_text, options, "", row => {
+    entries.push(@sieve.PathEntry::new(row[1], is_dir=row[0] == "D"))
+  }).map(pair => @sieve.compare_rulesets(pair.0, pair.1, entries))
+}

@@ -9,18 +9,17 @@ import { fileURLToPath } from "node:url";
 const script = fileURLToPath(import.meta.url);
 
 if (process.argv[2] === "--measure") {
-  const [, , , bundle, directory, metricFile, target] = process.argv;
-  const command = target ? ["explain", directory, target] : ["filter", directory];
-  process.argv = [process.execPath, bundle, ...command, "--json"];
+  const [, , , bundle, metricFile, ...command] = process.argv;
+  process.argv = [process.execPath, bundle, ...command];
   process.once("exit", () => {
     fs.writeFileSync(metricFile, JSON.stringify(process.resourceUsage()));
   });
   createRequire(import.meta.url)(bundle);
 } else {
   const [, , before, after, ...flags] = process.argv;
-  const modes = ["--explain", "--explain-many-rules", "--explain-large-rule-text", "--explain-stream-rules"];
+  const modes = ["--explain", "--explain-many-rules", "--explain-large-rule-text", "--explain-stream-rules", "--diff"];
   assert.ok(before && after && (flags.length === 0 || (flags.length === 1 && modes.includes(flags[0]))),
-    "usage: node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules]");
+    "usage: node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--diff]");
   const parent = fs.realpathSync(os.tmpdir());
   const buildDir = fs.mkdtempSync(path.join(parent, "sievepath-bench-build-"));
   try {

@@ -11,30 +11,18 @@ fn read_text_file(path : String) -> Result[String, String] {
 }
 
 ///|
-struct ScannedDir {
-  entries : Array[@sieve.PathEntry]
-  rule_files : Array[@sieve.RuleFileInput]
-}
-
-///|
-fn scan_real_dir(
+fn scan_directory_rule_files(
   root : String,
   ignore_name : String,
-  visit_paths~ : Bool,
-) -> Result[ScannedDir, String] {
-  let entries : Array[@sieve.PathEntry] = []
+) -> Result[Array[@sieve.RuleFileInput], String] {
   let rule_rows : Array[FixedArray[String]] = []
-  let error = host_walk_dir(root, ignore_name, "", visit_paths~, row => {
-    if row[0] == "R" {
-      rule_rows.push(row)
-    } else {
-      entries.push(@sieve.PathEntry::new(row[1], is_dir=row[0] == "D"))
-    }
+  let error = host_walk_dir(root, ignore_name, "", visit_paths=false, row => {
+    rule_rows.push(row)
   })
   if error != "" {
     return Err(error)
   }
-  read_scanned_rules(rule_rows).map(rule_files => { entries, rule_files, })
+  read_scanned_rules(rule_rows)
 }
 
 ///|
@@ -216,7 +204,7 @@ fn run_filter(args : Array[String]) -> Int32 {
   }
 
   let options = cli_eval_options(flat, case_insensitive)
-  with_filter_spool(spool => {
+  with_report_spool("filter", spool => {
     match scan_filter_rules(spool, dir, ignore_name, rules_override, options) {
       Err(error) => {
         host_write_stderr(error)
@@ -355,15 +343,12 @@ fn run_audit(args : Array[String]) -> Int32 {
   let rule_files : Array[@sieve.RuleFileInput] = []
   for target in targets {
     if host_is_dir(target) {
-      match scan_real_dir(target, ignore_name, visit_paths=false) {
+      match scan_directory_rule_files(target, ignore_name) {
         Err(e) => {
           host_write_stderr(e)
           return 1
         }
-        Ok(scanned) =>
-          for rf in scanned.rule_files {
-            rule_files.push(rf)
-          }
+        Ok(files) => rule_files.append(files)
       }
     } else {
       match read_text_file(target) {
@@ -396,26 +381,6 @@ fn run_audit(args : Array[String]) -> Int32 {
   } else {
     0
   }
-}
-
-///|
-fn compare_single_rule_files(
-  dir : String,
-  before_file : String,
-  after_file : String,
-  options : @sieve.EvalOptions,
-) -> Result[@sieve.ImpactReport, String] {
-  let before = match load_single_rule_file(before_file, options) {
-    Ok(before) => before
-    Err(error) => return Err(error)
-  }
-  let after = match load_single_rule_file(after_file, options) {
-    Ok(after) => after
-    Err(error) => return Err(error)
-  }
-  scan_real_dir(dir, "", visit_paths=true).map(scanned => {
-    @sieve.compare_rulesets(before, after, scanned.entries)
-  })
 }
 
 ///|
@@ -465,28 +430,11 @@ fn run_diff(args : Array[String]) -> Int32 {
   }
 
   let options = cli_eval_options(flat, case_insensitive)
-  let impact = match scope {
-    None => compare_single_rule_files(dir, before_file, after_file, options)
+  match scope {
+    None => run_single_file_diff(dir, before_file, after_file, as_json, options)
     Some(scope) =>
-      read_rule_snapshot(before_file).bind(before => {
-        read_rule_snapshot(after_file).bind(after => {
-          compare_scoped_directory(dir, scope, before, after, options)
-        })
-      })
+      run_scoped_diff(dir, scope, before_file, after_file, as_json, options)
   }
-  let report = match impact {
-    Ok(report) => report
-    Err(error) => {
-      host_write_stderr(error)
-      return 1
-    }
-  }
-  if as_json {
-    println(report.to_json_string())
-  } else {
-    println(report.to_text())
-  }
-  0
 }
 
 ///|

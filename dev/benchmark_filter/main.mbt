@@ -63,9 +63,35 @@ fn measure(
   metrics : String,
   target~ : String = "",
 ) -> Sample {
+  measure_command(
+    runner,
+    bundle,
+    output,
+    metrics,
+    scan_command(directory, target),
+  )
+}
+
+///|
+fn scan_command(directory : String, target : String) -> FixedArray[String] {
+  if target == "" {
+    ["filter", directory, "--json"]
+  } else {
+    ["explain", directory, target, "--json"]
+  }
+}
+
+///|
+fn measure_command(
+  runner : String,
+  bundle : String,
+  output : String,
+  metrics : String,
+  command : FixedArray[String],
+) -> Sample {
   let mut wall_ms = 0.0
   let mut peak_kib = 0
-  timed_cli(runner, bundle, directory, output, metrics, target, (wall, peak) => {
+  timed_cli(runner, bundle, output, metrics, command, (wall, peak) => {
     wall_ms = wall
     peak_kib = peak
   })
@@ -87,19 +113,39 @@ fn compare_trials(
   expected_hash : String,
   target~ : String = "",
 ) -> (Json, Json) {
+  compare_command_trials(
+    runner,
+    before,
+    after,
+    output,
+    metrics,
+    expected_hash,
+    scan_command(directory, target),
+  )
+}
+
+///|
+fn compare_command_trials(
+  runner : String,
+  before : String,
+  after : String,
+  output : String,
+  metrics : String,
+  expected_hash : String,
+  command : FixedArray[String],
+) -> (Json, Json) {
   let bundles = [before, after]
   let samples : FixedArray[Array[Sample]] = [[], []]
   for trial in 0..<trials_per_build {
     for offset in 0..<bundles.length() {
       // Reverse the two builds on alternate trials.
       let index = (trial + offset) % bundles.length()
-      let sample = measure(
+      let sample = measure_command(
         runner,
         bundles[index],
-        directory,
         output,
         metrics,
-        target~,
+        command,
       )
       guard sample.sha256 == expected_hash else {
         abort("Timed CLI JSON differs for \{bundles[index]}")
@@ -192,11 +238,12 @@ fn main {
         mode == "--explain" ||
         mode == "--explain-many-rules" ||
         mode == "--explain-large-rule-text" ||
-        mode == "--explain-stream-rules"
+        mode == "--explain-stream-rules" ||
+        mode == "--diff"
       )
     ) else {
     abort(
-      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules]",
+      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text|--explain-stream-rules|--diff]",
     )
   }
   let runner = args[0]
@@ -213,7 +260,32 @@ fn main {
       "cpu": Json::string(host[2]),
     }
     println(environment.stringify())
-    if mode == "--explain-stream-rules" {
+    if mode == "--diff" {
+      println(
+        run_diff_fixture(
+          temp,
+          "diff-legacy-shared-parents",
+          128,
+          256,
+          runner,
+          before,
+          after,
+          scoped=false,
+        ).stringify(),
+      )
+      println(
+        run_diff_fixture(
+          temp,
+          "diff-scoped-many-parents",
+          2048,
+          16,
+          runner,
+          before,
+          after,
+          scoped=true,
+        ).stringify(),
+      )
+    } else if mode == "--explain-stream-rules" {
       for before_target in [true, false] {
         println(
           run_stream_rules_fixture(temp, runner, before, after, before_target).stringify(),

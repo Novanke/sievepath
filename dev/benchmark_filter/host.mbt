@@ -68,20 +68,19 @@ extern "js" fn sha256(file : String) -> String =
 extern "js" fn timed_cli(
   runner : String,
   bundle : String,
-  directory : String,
   output : String,
   metrics : String,
-  target : String,
+  command : FixedArray[String],
   collect : (Double, Int32) -> Unit,
 ) -> Unit =
-  #| (runner, bundle, directory, output, metrics, target, collect) => {
+  #| (runner, bundle, output, metrics, command, collect) => {
   #|   const fs = require("node:fs");
   #|   const { spawnSync } = require("node:child_process");
   #|   const fd = fs.openSync(output, "w");
   #|   const start = performance.now();
   #|   let result;
   #|   try {
-  #|     result = spawnSync(process.execPath, [runner, "--measure", bundle, directory, metrics, target], {
+  #|     result = spawnSync(process.execPath, [runner, "--measure", bundle, metrics, ...command], {
   #|       stdio: ["ignore", fd, "inherit"],
   #|     });
   #|   } finally {

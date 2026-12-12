@@ -195,19 +195,20 @@ pub fn FilterReport::json_records(
 ) -> (Iter[String], Iter[String], Iter[String]) {
   let included = self.included.iter().map(d => d.to_json_string())
   let ignored = self.ignored.iter().map(d => d.to_json_string())
-  let invalid = self.invalid_paths
-    .iter()
-    .map(entry => {
-      let buf = StringBuilder()
-      let (raw, err) = entry
-      buf.write_string("{\"raw\":")
-      write_json_string(buf, raw)
-      buf.write_string(",\"error\":")
-      write_json_string(buf, err.message())
-      buf.write_char('}')
-      buf.to_string()
-    })
+  let invalid = self.invalid_paths.iter().map(invalid_path_json)
   (included, ignored, invalid)
+}
+
+///|
+fn invalid_path_json(entry : (String, PathError)) -> String {
+  let buf = StringBuilder()
+  let (raw, err) = entry
+  buf.write_string("{\"raw\":")
+  write_json_string(buf, raw)
+  buf.write_string(",\"error\":")
+  write_json_string(buf, err.message())
+  buf.write_char('}')
+  buf.to_string()
 }
 
 ///|
@@ -234,6 +235,11 @@ pub fn filter_json_chunks(
     .concat(Iter::singleton("],\"invalid_paths\":["))
     .concat(invalid)
     .concat(Iter::singleton("]}"))
+  pack_report_chunks(fragments)
+}
+
+///|
+fn pack_report_chunks(fragments : Iter[String]) -> Iter[String] {
   Iter(() => {
     let buf = StringBuilder()
     let mut size = 0
@@ -271,8 +277,13 @@ pub fn FilterReport::json_chunks(self : FilterReport) -> Iter[String] {
 ///|
 /// 将批量过滤报告序列化为确定性 JSON 字符串。
 pub fn FilterReport::to_json_string(self : FilterReport) -> String {
+  collect_report_chunks(self.json_chunks())
+}
+
+///|
+fn collect_report_chunks(chunks : Iter[String]) -> String {
   let buf = StringBuilder()
-  for chunk in self.json_chunks() {
+  for chunk in chunks {
     buf.write_string(chunk)
   }
   buf.to_string()
@@ -318,61 +329,65 @@ pub fn AuditReport::to_json_string(self : AuditReport) -> String {
 }
 
 ///|
+fn path_impact_json(item : PathImpact) -> String {
+  let buf = StringBuilder()
+  buf.write_string("{\"path\":")
+  write_json_string(buf, item.path)
+  buf.write_string(",\"is_dir\":")
+  write_json_bool(buf, item.is_dir)
+  buf.write_string(",\"before\":")
+  write_decision_json(buf, item.before)
+  buf.write_string(",\"after\":")
+  write_decision_json(buf, item.after)
+  buf.write_char('}')
+  buf.to_string()
+}
+
+///|
+/// 依次返回新增忽略、重新纳入和无效路径的 JSON 记录。
+pub fn ImpactReport::json_records(
+  self : ImpactReport,
+) -> (Iter[String], Iter[String], Iter[String]) {
+  (
+    self.newly_ignored.iter().map(path_impact_json),
+    self.newly_included.iter().map(path_impact_json),
+    self.invalid_paths.iter().map(invalid_path_json),
+  )
+}
+
+///|
+/// 将按上述顺序排列的三组逗号分隔记录包装成完整报告。
+pub fn impact_json_chunks(
+  counts : ImpactCounts,
+  sections : (Iter[String], Iter[String], Iter[String]),
+) -> Iter[String] {
+  let (ignored, included, invalid) = sections
+  let header = "{\"total_entries\":\{counts.total_entries},\"unchanged_included\":\{counts.unchanged_included},\"unchanged_ignored\":\{counts.unchanged_ignored},\"newly_ignored\":["
+  pack_report_chunks(
+    Iter::singleton(header)
+    .concat(ignored)
+    .concat(Iter::singleton("],\"newly_included\":["))
+    .concat(included)
+    .concat(Iter::singleton("],\"invalid_paths\":["))
+    .concat(invalid)
+    .concat(Iter::singleton("]}")),
+  )
+}
+
+///|
 /// 将规则变更影响报告序列化为确定性 JSON 字符串。
 pub fn ImpactReport::to_json_string(self : ImpactReport) -> String {
-  let buf = StringBuilder()
-  buf.write_string("{\"total_entries\":")
-  buf.write_string(self.total_entries.to_string())
-  buf.write_string(",\"unchanged_included\":")
-  buf.write_string(self.unchanged_included.to_string())
-  buf.write_string(",\"unchanged_ignored\":")
-  buf.write_string(self.unchanged_ignored.to_string())
-  buf.write_string(",\"newly_ignored\":[")
-  for i = 0; i < self.newly_ignored.length(); i = i + 1 {
-    if i > 0 {
-      buf.write_char(',')
-    }
-    let item = self.newly_ignored[i]
-    buf.write_string("{\"path\":")
-    write_json_string(buf, item.path)
-    buf.write_string(",\"is_dir\":")
-    write_json_bool(buf, item.is_dir)
-    buf.write_string(",\"before\":")
-    write_decision_json(buf, item.before)
-    buf.write_string(",\"after\":")
-    write_decision_json(buf, item.after)
-    buf.write_char('}')
-  }
-  buf.write_string("],\"newly_included\":[")
-  for i = 0; i < self.newly_included.length(); i = i + 1 {
-    if i > 0 {
-      buf.write_char(',')
-    }
-    let item = self.newly_included[i]
-    buf.write_string("{\"path\":")
-    write_json_string(buf, item.path)
-    buf.write_string(",\"is_dir\":")
-    write_json_bool(buf, item.is_dir)
-    buf.write_string(",\"before\":")
-    write_decision_json(buf, item.before)
-    buf.write_string(",\"after\":")
-    write_decision_json(buf, item.after)
-    buf.write_char('}')
-  }
-  buf.write_string("],\"invalid_paths\":[")
-  for i = 0; i < self.invalid_paths.length(); i = i + 1 {
-    if i > 0 {
-      buf.write_char(',')
-    }
-    let (raw, err) = self.invalid_paths[i]
-    buf.write_string("{\"raw\":")
-    write_json_string(buf, raw)
-    buf.write_string(",\"error\":")
-    write_json_string(buf, err.message())
-    buf.write_char('}')
-  }
-  buf.write_string("]}")
-  buf.to_string()
+  let (ignored, included, invalid) = self.json_records()
+  collect_report_chunks(
+    impact_json_chunks(
+      self.counts(),
+      (
+        ignored.intersperse(","),
+        included.intersperse(","),
+        invalid.intersperse(","),
+      ),
+    ),
+  )
 }
 
 ///|
@@ -471,39 +486,44 @@ pub fn AuditReport::to_text(self : AuditReport) -> String {
 }
 
 ///|
+/// 依次返回以换行开头的新增忽略和重新纳入文本记录。
+pub fn ImpactReport::text_records(
+  self : ImpactReport,
+) -> (Iter[String], Iter[String]) {
+  (
+    self.newly_ignored
+    .iter()
+    .map(item => "\n  - " + item.path + (if item.is_dir { "/" } else { "" })),
+    self.newly_included
+    .iter()
+    .map(item => "\n  + " + item.path + (if item.is_dir { "/" } else { "" })),
+  )
+}
+
+///|
+/// 将文本记录与计数和非空分组的标题组合。
+pub fn impact_text_chunks(
+  counts : ImpactCounts,
+  sections : (Iter[String], Iter[String]),
+) -> Iter[String] {
+  let (ignored, included) = sections
+  let header = "Impact across \{counts.total_entries} entries: +\{counts.newly_ignored} newly ignored, +\{counts.newly_included} newly included, \{counts.unchanged_included} stayed included, \{counts.unchanged_ignored} stayed ignored"
+  let mut fragments = Iter::singleton(header)
+  if counts.newly_ignored > 0 {
+    fragments = fragments
+      .concat(Iter::singleton("\nNewly ignored:"))
+      .concat(ignored)
+  }
+  if counts.newly_included > 0 {
+    fragments = fragments
+      .concat(Iter::singleton("\nNewly included:"))
+      .concat(included)
+  }
+  pack_report_chunks(fragments)
+}
+
+///|
 /// 将规则变更影响报告格式化为人类可读文本。
 pub fn ImpactReport::to_text(self : ImpactReport) -> String {
-  let buf = StringBuilder()
-  buf.write_string("Impact across ")
-  buf.write_string(self.total_entries.to_string())
-  buf.write_string(" entries: +")
-  buf.write_string(self.newly_ignored.length().to_string())
-  buf.write_string(" newly ignored, +")
-  buf.write_string(self.newly_included.length().to_string())
-  buf.write_string(" newly included, ")
-  buf.write_string(self.unchanged_included.to_string())
-  buf.write_string(" stayed included, ")
-  buf.write_string(self.unchanged_ignored.to_string())
-  buf.write_string(" stayed ignored")
-  if !self.newly_ignored.is_empty() {
-    buf.write_string("\nNewly ignored:")
-    for item in self.newly_ignored {
-      buf.write_string("\n  - ")
-      buf.write_string(item.path)
-      if item.is_dir {
-        buf.write_char('/')
-      }
-    }
-  }
-  if !self.newly_included.is_empty() {
-    buf.write_string("\nNewly included:")
-    for item in self.newly_included {
-      buf.write_string("\n  + ")
-      buf.write_string(item.path)
-      if item.is_dir {
-        buf.write_char('/')
-      }
-    }
-  }
-  buf.to_string()
+  collect_report_chunks(impact_text_chunks(self.counts(), self.text_records()))
 }

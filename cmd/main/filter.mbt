@@ -1,6 +1,6 @@
 ///|
 fn scan_filter_rules(
-  spool : FilterSpool,
+  spool : ReportSpool,
   root : String,
   ignore_name : String,
   rules_override : String,
@@ -17,8 +17,7 @@ fn scan_filter_rules(
       if row[0] == "R" {
         rule_rows.push(row)
       } else {
-        // A real file name cannot contain NUL, even when it contains LF.
-        spool.append_path(row[0] + row[1] + "\u{0000}")
+        spool.append_scan_entry(row)
       }
     },
   )
@@ -36,38 +35,8 @@ fn scan_filter_rules(
 }
 
 ///|
-fn append_json_records(
-  spool : FilterSpool,
-  group : Int32,
-  records : Iter[String],
-  count : Int32,
-) -> Int32 {
-  let mut count = count
-  for record in records {
-    if count > 0 {
-      spool.append(group, ",")
-    }
-    spool.append(group, record)
-    count += 1
-  }
-  count
-}
-
-///|
-fn FilterSpool::chunks(self : FilterSpool, group : Int32) -> Iter[String] {
-  Iter(() => {
-    let chunk = self.read(group)
-    if chunk == "" {
-      None
-    } else {
-      Some(chunk)
-    }
-  })
-}
-
-///|
 fn spool_filter_results(
-  spool : FilterSpool,
+  spool : ReportSpool,
   rules : @sieve.RuleSet,
   as_json : Bool,
   show_ignored : Bool,
@@ -76,8 +45,8 @@ fn spool_filter_results(
   let mut ignored_count = 0
   let mut invalid_count = 0
   spool.schedule(() => {
-    let rows = spool.read_paths()
-    if rows.is_empty() {
+    let entries = spool.read_entries()
+    if entries.is_empty() {
       let chunks = if as_json {
         @sieve.filter_json_chunks(
           (included_count, ignored_count, invalid_count),
@@ -88,15 +57,6 @@ fn spool_filter_results(
       }
       spool.publish(() => chunks.next().unwrap_or(""), as_json)
       return false
-    }
-    let entries = []
-    for row in rows {
-      entries.push(
-        @sieve.PathEntry::new(
-          row.exact_view(start=1).to_owned(),
-          is_dir=row.has_prefix("D"),
-        ),
-      )
     }
     let report = rules.filter_entries(entries)
     if as_json {

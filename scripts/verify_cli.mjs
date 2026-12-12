@@ -262,16 +262,19 @@ try {
   for (const item of ["restore.txt", "dist/keep.wasm", "dist/drop.wasm"]) {
     writeFile("scoped-diff/app/" + item, "fixture\n");
   }
+  const scopedRoot = path.join(tmpRoot, "scoped-diff");
   const scopedDiff = runCli([
-    "diff", "--dir", path.join(tmpRoot, "scoped-diff"), "--scope", "./app/",
+    "diff", "--dir", scopedRoot, "--scope", "./app/",
     "--before", writeFile("rules/app-old", "!restore.txt\n"),
     "--after", writeFile("rules/app-new", "!dist/\n"), "--json",
-  ]);
+  ], { ...process.env, TMPDIR: scopedRoot, TEMP: scopedRoot, TMP: scopedRoot });
   assert.equal(scopedDiff.status, 0, scopedDiff.stderr);
   const scopedImpact = JSON.parse(scopedDiff.stdout);
+  assert.equal(scopedImpact.total_entries, 7);
   assert.deepEqual(scopedImpact.newly_ignored.map(x => x.path), ["app/restore.txt"]);
   assert.deepEqual(scopedImpact.newly_included.map(x => x.path), ["app/dist", "app/dist/keep.wasm"]);
   assert.equal(scopedImpact.newly_included[1].after.reason.source.file, "app/dist/.gitignore");
+  assert.deepEqual(fs.readdirSync(scopedRoot).sort(), [".gitignore", "app"]);
 
   // 7. 错误输入防护（不存在路径与越界路径返回非零退出码）
   const badPathRes = runCli(["explain", repoDir, "../escape.txt"]);
