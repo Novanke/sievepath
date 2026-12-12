@@ -188,10 +188,14 @@ fn main {
   guard args.length() == 3 ||
     (
       args.length() == 4 &&
-      (mode == "--explain" || mode == "--explain-many-rules")
+      (
+        mode == "--explain" ||
+        mode == "--explain-many-rules" ||
+        mode == "--explain-large-rule-text"
+      )
     ) else {
     abort(
-      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules]",
+      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain|--explain-many-rules|--explain-large-rule-text]",
     )
   }
   let runner = args[0]
@@ -208,15 +212,40 @@ fn main {
       "cpu": Json::string(host[2]),
     }
     println(environment.stringify())
-    if mode == "--explain-many-rules" {
+    if mode == "--explain-large-rule-text" {
       println(
         run_many_rules_fixture(
-          temp, "large-rule-files", 128, 384, runner, before, after,
+          temp,
+          "large-rule-text",
+          (160, 640),
+          256,
+          runner,
+          before,
+          after,
+          large_rule_text=true,
+        ).stringify(),
+      )
+    } else if mode == "--explain-many-rules" {
+      println(
+        run_many_rules_fixture(
+          temp,
+          "large-rule-files",
+          (128, 128),
+          384,
+          runner,
+          before,
+          after,
         ).stringify(),
       )
       println(
         run_many_rules_fixture(
-          temp, "many-rule-files", 1024, 40, runner, before, after,
+          temp,
+          "many-rule-files",
+          (1024, 1024),
+          40,
+          runner,
+          before,
+          after,
         ).stringify(),
       )
     } else {

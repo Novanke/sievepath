@@ -85,6 +85,22 @@ pub fn RuleFileInput::new(
 }
 
 ///|
+/// 单个规则文件的来源与作用域，文本可在解释时逐个读取。
+#derive(Eq, Debug)
+pub struct RuleFileLocation {
+  file : String
+  scope_dir : String
+}
+
+///|
+pub fn RuleFileLocation::new(
+  file : String,
+  scope_dir : String,
+) -> RuleFileLocation {
+  { file, scope_dir, }
+}
+
+///|
 /// 批量过滤或变更影响分析的路径输入项。
 #derive(Eq, Debug)
 pub struct PathEntry {

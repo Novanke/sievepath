@@ -9,8 +9,8 @@ const cliEntry = path.resolve(
 );
 assert.ok(fs.existsSync(cliEntry), `CLI bundle not found at ${cliEntry}`);
 
-function runCli(args, env = process.env) {
-  return spawnSync(process.execPath, [cliEntry, ...args], {
+function runCli(args, env = process.env, nodeArgs = []) {
+  return spawnSync(process.execPath, [...nodeArgs, cliEntry, ...args], {
     encoding: "utf8",
     env,
   });
@@ -114,6 +114,62 @@ try {
   assert.equal(overrideDecision.verdict, "ignored");
   assert.equal(overrideDecision.reason.rule_id, 1);
 
+  // Probe real files without depending on platform-specific permissions.
+  const ruleRoot = path.join(tmpRoot, "read-order");
+  const rootRule = writeFile("read-order/.gitignore", "*.log\n");
+  const deepRule = writeFile("read-order/a/deep/.gitignore", "*.tmp\n");
+  const selectedRule = writeFile("read-order/z/.gitignore", "!keep.log\n");
+  const lateRule = writeFile("read-order/zz/.gitignore", "*.bak\n");
+  const readOrder = [rootRule, deepRule, selectedRule, lateRule];
+  const readLog = path.join(tmpRoot, "reads.json");
+  const probe = writeFile("probe.cjs", `
+    const fs = require("node:fs");
+    const { readFileSync, readdirSync } = fs;
+    const { files, readErrors, scanAt, log } = JSON.parse(process.env.SIEVEPATH_CLI_IO_PROBE);
+    const reads = [];
+    fs.readFileSync = (file, ...args) => {
+      if (files.includes(file)) {
+        reads.push(file);
+        if (readErrors.includes(file)) throw new Error("rule read fault");
+      }
+      return readFileSync(file, ...args);
+    };
+    fs.readdirSync = (dir, ...args) => {
+      if (dir === scanAt) throw new Error("directory scan fault");
+      return readdirSync(dir, ...args);
+    };
+    process.on("exit", () => fs.writeFileSync(log, JSON.stringify(reads)));
+  `);
+  function probeExplain(target, expectedReads, { readErrors = [], scanAt } = {}) {
+    const env = {
+      ...process.env,
+      SIEVEPATH_CLI_IO_PROBE: JSON.stringify({ files: readOrder, readErrors, scanAt, log: readLog }),
+    };
+    const result = runCli(["explain", ruleRoot, target, "--json"], env, ["--require", probe]);
+    assert.deepEqual(JSON.parse(fs.readFileSync(readLog, "utf8")), expectedReads);
+    return result;
+  }
+  const scanFault = probeExplain("../bad", [], {
+    readErrors: [deepRule],
+    scanAt: path.dirname(lateRule),
+  });
+  assert.equal(scanFault.status, 1);
+  assert.equal(scanFault.stderr, "directory scan fault\n");
+  assert.equal(scanFault.stdout, "");
+
+  const readFault = probeExplain("../bad", [rootRule, deepRule], {
+    readErrors: [deepRule, selectedRule],
+  });
+  assert.equal(readFault.status, 1);
+  assert.equal(readFault.stderr, "failed to read " + deepRule + ": rule read fault\n");
+  assert.equal(readFault.stdout, "");
+
+  const orderedExplain = probeExplain("z/keep.log", readOrder);
+  assert.equal(orderedExplain.status, 0, orderedExplain.stderr);
+  const orderedDecision = JSON.parse(orderedExplain.stdout).decision;
+  assert.equal(orderedDecision.verdict, "included");
+  assert.deepEqual(orderedDecision.trace.map(step => step.rule_id), [1, 2]);
+
   // 4. audit 子命令（捕获 repo/.gitignore 中的不可达反选，返回退出码 2）
   const auditBad = runCli(["audit", repoDir, "--json"]);
   assert.equal(auditBad.status, 2);
@@ -213,7 +269,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (13 end-to-end scenarios).");
+  console.log("CLI verification passed (16 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

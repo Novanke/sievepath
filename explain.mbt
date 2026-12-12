@@ -33,6 +33,61 @@ pub fn ExplainInputError::message(self : ExplainInputError) -> String {
 }
 
 ///|
+/// 逐文件解释失败。读取错误携带原始输入中的零起始索引。
+#derive(Eq, Debug)
+pub(all) enum ExplainReadError[E] {
+  RuleReadFailed(Int32, E)
+  InputFailed(ExplainInputError)
+}
+
+///|
+priv struct ExplainPlan {
+  target : NormalizedPath
+  ordered : Array[(Array[String], Int32)]
+  limit : Int32
+}
+
+///|
+fn prepare_explain(
+  file_count : Int32,
+  scope_at : (Int32) -> String,
+  path : String,
+  is_dir : Bool,
+  options : EvalOptions,
+) -> Result[ExplainPlan, ExplainInputError] {
+  let ordered = match ordered_rule_scopes(file_count, scope_at, options) {
+    Ok(ordered) => ordered
+    Err(error) => return Err(InvalidScope(error))
+  }
+  let target = match options.normalize_entry(path, is_dir~) {
+    Ok(target) => target
+    Err(error) => return Err(InvalidTarget(error))
+  }
+  let mut limit = ordered.length()
+  while limit > 0 {
+    if target.has_child_scope(
+        ordered[limit - 1].0,
+        case_sensitive=options.case_sensitive,
+      ) {
+      break
+    }
+    limit -= 1
+  }
+  Ok({ target, ordered, limit, })
+}
+
+///|
+fn count_valid_rule_lines(content : String, gitignore~ : Bool) -> Int32 {
+  let mut count = 0
+  for line in rule_lines(content) {
+    if rule_line_has_id(line, gitignore~) {
+      count += 1
+    }
+  }
+  count
+}
+
+///|
 /// 从多份规则文件直接解释一个路径，保留完整规则集的规则编号。
 /// 只编译目标作用域的规则。较早的其他作用域仅校验语法以分配编号。
 pub fn explain_from_files(
@@ -41,29 +96,25 @@ pub fn explain_from_files(
   is_dir~ : Bool = false,
   options~ : EvalOptions = EvalOptions::default(),
 ) -> Result[ExplainDetail, ExplainInputError] {
-  let ordered = match ordered_rule_files(files, options) {
-    Ok(ordered) => ordered
-    Err(error) => return Err(InvalidScope(error))
-  }
-  let target = match options.normalize_entry(path, is_dir~) {
-    Ok(target) => target
-    Err(error) => return Err(InvalidTarget(error))
+  let plan = match
+    prepare_explain(
+      files.length(),
+      i => files[i].scope_dir,
+      path,
+      is_dir,
+      options,
+    ) {
+    Ok(plan) => plan
+    Err(error) => return Err(error)
   }
   let case_sensitive = options.case_sensitive
   let gitignore = options.prune_ignored_dirs
-  // Later scopes cannot affect any returned rule ID, even if they contain valid rules.
-  let mut limit = ordered.length()
-  while limit > 0 {
-    if target.has_child_scope(ordered[limit - 1].0, case_sensitive~) {
-      break
-    }
-    limit -= 1
-  }
   let rules : Array[CompiledRule] = []
   let mut next_id = 1
-  for index in 0..<limit {
-    let (scope, _, file) = ordered[index]
-    if target.has_child_scope(scope, case_sensitive~) {
+  for rank in 0..<plan.limit {
+    let (scope, index) = plan.ordered[rank]
+    let file = files[index]
+    if plan.target.has_child_scope(scope, case_sensitive~) {
       next_id = compile_ordered_rule_file(
         file,
         scope,
@@ -73,15 +124,101 @@ pub fn explain_from_files(
         gitignore~,
       )
     } else {
-      for line in rule_lines(file.content) {
-        if rule_line_has_id(line, gitignore~) {
-          next_id += 1
+      next_id += count_valid_rule_lines(file.content, gitignore~)
+    }
+  }
+  let ruleset : RuleSet = { rules, parse_issues: [], options, }
+  Ok(ruleset.explain_normalized_detailed(plan.target))
+}
+
+///|
+priv enum RuleFileContribution {
+  Counted(Int32)
+  Compiled(Array[CompiledRule])
+}
+
+///|
+/// 按输入顺序逐个调用 read，在首次读取失败时停止。
+/// 读取优先于作用域和目标错误，匹配规则编号仍按作用域深度和输入顺序生成。
+pub fn[E] explain_from_reader(
+  files : Array[RuleFileLocation],
+  path : String,
+  read~ : (Int32) -> Result[String, E],
+  is_dir~ : Bool = false,
+  options~ : EvalOptions = EvalOptions::default(),
+) -> Result[ExplainDetail, ExplainReadError[E]] {
+  let plan = match
+    prepare_explain(
+      files.length(),
+      i => files[i].scope_dir,
+      path,
+      is_dir,
+      options,
+    ) {
+    Ok(plan) => plan
+    Err(error) => {
+      // Match read-all callers: a failed read takes precedence over input errors.
+      for index in 0..<files.length() {
+        if read(index) is Err(cause) {
+          return Err(RuleReadFailed(index, cause))
         }
+      }
+      return Err(InputFailed(error))
+    }
+  }
+  let ranks = FixedArray::make(files.length(), -1)
+  for rank in 0..<plan.limit {
+    ranks[plan.ordered[rank].1] = rank
+  }
+  let contributions = FixedArray::make(plan.limit, Counted(0))
+  let gitignore = options.prune_ignored_dirs
+  for index in 0..<files.length() {
+    let content = match read(index) {
+      Ok(content) => content
+      Err(error) => return Err(RuleReadFailed(index, error))
+    }
+    let rank = ranks[index]
+    if rank < 0 {
+      continue
+    }
+    let (scope, _) = plan.ordered[rank]
+    if plan.target.has_child_scope(scope, case_sensitive=options.case_sensitive) {
+      let location = files[index]
+      let input = RuleFileInput::new(location.file, location.scope_dir, content)
+      let rules = []
+      let _ = compile_ordered_rule_file(
+        input,
+        scope,
+        1,
+        rules,
+        None,
+        gitignore~,
+      )
+      contributions[rank] = Compiled(rules)
+    } else {
+      contributions[rank] = Counted(count_valid_rule_lines(content, gitignore~))
+    }
+  }
+  let rules : Array[CompiledRule] = []
+  let mut offset = 0
+  for rank in 0..<plan.limit {
+    match contributions[rank] {
+      Counted(count) => offset += count
+      Compiled(file_rules) => {
+        if offset == 0 {
+          rules.append(file_rules)
+        } else {
+          for rule in file_rules {
+            rules.push({ ..rule, id: offset + rule.id, })
+          }
+        }
+        offset += file_rules.length()
+        contributions[rank] = Counted(0)
       }
     }
   }
   let ruleset : RuleSet = { rules, parse_issues: [], options, }
-  Ok(ruleset.explain_normalized_detailed(target))
+  Ok(ruleset.explain_normalized_detailed(plan.target))
 }
 
 ///|

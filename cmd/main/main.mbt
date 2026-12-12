@@ -58,11 +58,47 @@ fn read_scanned_rule(
 ) -> Result[@sieve.RuleFileInput, String] {
   let scope_dir = parts[1]
   let rel_file = parts[2]
+  read_scanned_rule_text(parts).map(content => {
+    @sieve.RuleFileInput::new(rel_file, scope_dir, content)
+  })
+}
+
+///|
+fn read_scanned_rule_text(parts : FixedArray[String]) -> Result[String, String] {
   let abs_file = parts[3]
-  match read_text_file(abs_file) {
-    Err(err) => Err("failed to read " + abs_file + ": " + err)
-    Ok(content) => Ok(@sieve.RuleFileInput::new(rel_file, scope_dir, content))
+  read_text_file(abs_file).map_err(err => {
+    "failed to read " + abs_file + ": " + err
+  })
+}
+
+///|
+fn explain_directory(
+  dir : String,
+  ignore_name : String,
+  target : String,
+  is_dir~ : Bool,
+  options~ : @sieve.EvalOptions,
+) -> Result[@sieve.ExplainDetail, String] {
+  let rows : Array[FixedArray[String]] = []
+  let error = host_walk_dir(dir, ignore_name, "", visit_paths=false, row => {
+    rows.push(row)
+  })
+  if error != "" {
+    return Err(error)
   }
+  let locations = rows.map(row => @sieve.RuleFileLocation::new(row[2], row[1]))
+  @sieve.explain_from_reader(
+    locations,
+    target,
+    read=index => read_scanned_rule_text(rows[index]),
+    is_dir~,
+    options~,
+  ).map_err(error => {
+    match error {
+      RuleReadFailed(_, message) => message
+      InputFailed(error) => error.message()
+    }
+  })
 }
 
 ///|
@@ -221,19 +257,7 @@ fn run_explain(args : Array[String]) -> Int32 {
       .map_err(error => "invalid path: " + error.message())
     })
   } else {
-    let scanned = match scan_real_dir(dir, ignore_name, visit_paths=false) {
-      Ok(s) => s
-      Err(e) => {
-        host_write_stderr(e)
-        return 1
-      }
-    }
-    @sieve.explain_from_files(
-      scanned.rule_files,
-      target_path,
-      is_dir~,
-      options~,
-    ).map_err(error => error.message())
+    explain_directory(dir, ignore_name, target_path, is_dir~, options~)
   }
 
   match detail {

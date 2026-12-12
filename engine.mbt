@@ -55,16 +55,16 @@ fn rule_lines(content : String) -> Iter[StringView] {
 }
 
 ///|
-fn ordered_rule_files(
-  files : Array[RuleFileInput],
+fn ordered_rule_scopes(
+  file_count : Int32,
+  scope_at : (Int32) -> String,
   options : EvalOptions,
-) -> Result[Array[(Array[String], Int32, RuleFileInput)], PathError] {
-  let normalized_files : Array[(Array[String], Int32, RuleFileInput)] = []
-  for idx = 0; idx < files.length(); idx = idx + 1 {
-    let f = files[idx]
-    match options.normalize_scope(f.scope_dir) {
+) -> Result[Array[(Array[String], Int32)], PathError] {
+  let normalized_files : Array[(Array[String], Int32)] = []
+  for index in 0..<file_count {
+    match options.normalize_scope(scope_at(index)) {
       Err(e) => return Err(e)
-      Ok(scope_segs) => normalized_files.push((scope_segs, idx, f))
+      Ok(scope_segs) => normalized_files.push((scope_segs, index))
     }
   }
   // 按作用域深度排序，原始输入序号决定同深度文件的顺序。
@@ -120,16 +120,17 @@ pub fn RuleSet::from_files(
   files : Array[RuleFileInput],
   options~ : EvalOptions = EvalOptions::default(),
 ) -> Result[RuleSet, PathError] {
-  let ordered = match ordered_rule_files(files, options) {
+  let ordered = match
+    ordered_rule_scopes(files.length(), i => files[i].scope_dir, options) {
     Ok(ordered) => ordered
     Err(error) => return Err(error)
   }
   let rules : Array[CompiledRule] = []
   let parse_issues : Array[ParseIssue] = []
   let mut next_id = 1
-  for (scope, _, file) in ordered {
+  for (scope, index) in ordered {
     next_id = compile_ordered_rule_file(
-      file,
+      files[index],
       scope,
       next_id,
       rules,

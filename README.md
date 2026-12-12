@@ -26,7 +26,7 @@
 在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
 
 ```sh
-moon add Novanke/sievepath@0.1.12
+moon add Novanke/sievepath@0.1.13
 ```
 
 在需要使用的包的 `moon.pkg` 中导入：
@@ -98,7 +98,7 @@ moon build --target js --release --deny-warn
 
 `filter` 按目录顺序扫描一次，每批最多求值 512 个条目。较大的路径快照和结果分组会写到系统临时目录，筛选前请确认临时目录可写且磁盘空间充足。命令正常结束或处理已捕获的错误时会清理暂存文件，系统强制终止可能留下 `sievepath-filter-*` 目录。
 
-`explain` 为单个目标生成解释，只编译目标严格祖先作用域内的规则。它会读取所有发现的规则文件，并校验排序在相关规则之前的无关规则，以保留全局编号。通过 `--rules <file>` 可直接使用指定的规则文件。MoonBit 调用方可以把规则文件交给 `explain_from_files(...)`，直接获得单路径解释。
+`explain` 为单个目标生成解释，只编译目标严格祖先作用域内的规则。它按目录扫描顺序逐个读取规则文件，先记下有效规则数和相关规则，再按作用域顺序分配全局编号。通过 `--rules <file>` 可直接使用指定的规则文件。MoonBit 调用方可以用 `explain_from_reader(...)` 提供按索引读取规则文件的回调，也可以用 `explain_from_files(...)` 解释已加载的规则文本。
 
 ### 常用子命令
 
@@ -177,6 +177,8 @@ node scripts/verify_gitignore.mjs
 在上述基准命令末尾加 `--explain`，可测量单路径解释，并对照带全局规则编号的完整 JSON。 [单路径解释实测](docs/architecture.md#9-单路径解释实测)
 
 用 `--explain-many-rules` 测量规则文件密集的目录，核对完整 JSON 和具体的全局规则编号。 [多规则文件解释实测](docs/architecture.md#10-多规则文件解释实测)
+
+用 `--explain-large-rule-text` 测量大量规则文本的逐文件读取。 [规则文本读取实测](docs/architecture.md#11-规则文本读取实测)
 
 `filter --json` 保持原有字段、分组顺序和组内顺序，并在标准输出缓冲区满时等待。MoonBit 调用方可通过 `FilterReport::json_chunks()` 按需读取片段，通过 `to_json_string()` 获取完整字符串。 [多目录与大目录实测](docs/architecture.md#8-多目录筛选实测)
 

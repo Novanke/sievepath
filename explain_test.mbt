@@ -135,3 +135,48 @@ test "filter_paths separates included, ignored, and invalid entries" {
   assert_eq(report.invalid_paths.length(), 1)
   assert_eq(report.invalid_paths[0].0, "../escape.txt")
 }
+
+///|
+test "reader preserves input read order and assigns IDs in scope order" {
+  let files = [
+    @sievepath.RuleFileInput::new(".gitignore", "", "blocked/\n"),
+    @sievepath.RuleFileInput::new("a/deep/.gitignore", "a/deep", "*.bak\n"),
+    @sievepath.RuleFileInput::new("blocked/.gitignore", "blocked", "!*.log\n"),
+    @sievepath.RuleFileInput::new("z/.gitignore", "z", "# note\n[\n*.tmp\n"),
+  ]
+  let locations = files.map(file => {
+    @sievepath.RuleFileLocation::new(file.file, file.scope_dir)
+  })
+  let read_order = []
+  let streamed = @sievepath.explain_from_reader(locations, "blocked/demo.log", read=index => {
+    read_order.push(index)
+    (Ok(files[index].content) : Result[String, String])
+  }).unwrap()
+  let expected = @sievepath.RuleSet::from_files(files)
+    .unwrap()
+    .explain_detailed("blocked/demo.log")
+    .unwrap()
+  assert_eq(read_order, [0, 1, 2, 3])
+  assert_eq(streamed.to_json_string(), expected.to_json_string())
+  assert_eq(streamed.blocked_negations[0].id, 2)
+}
+
+///|
+test "reader error takes precedence over invalid scope and target" {
+  let files = [
+    @sievepath.RuleFileLocation::new("a/.gitignore", "../../a"),
+    @sievepath.RuleFileLocation::new("z/.gitignore", "z"),
+    @sievepath.RuleFileLocation::new("zz/.gitignore", "zz"),
+  ]
+  let read_order = []
+  let result = @sievepath.explain_from_reader(files, "../outside", read=index => {
+    read_order.push(index)
+    if index == 1 {
+      Err("read failed")
+    } else {
+      Ok("")
+    }
+  })
+  assert_eq(read_order, [0, 1])
+  assert_eq(result, Err(@sievepath.RuleReadFailed(1, "read failed")))
+}

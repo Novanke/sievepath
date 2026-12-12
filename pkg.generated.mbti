@@ -14,6 +14,8 @@ pub fn compile_rule(String) -> Result[CompiledRule, PatternError]
 
 pub fn explain_from_files(Array[RuleFileInput], String, is_dir? : Bool, options? : EvalOptions) -> Result[ExplainDetail, ExplainInputError]
 
+pub fn[E] explain_from_reader(Array[RuleFileLocation], String, read~ : (Int32) -> Result[String, E], is_dir? : Bool, options? : EvalOptions) -> Result[ExplainDetail, ExplainReadError[E]]
+
 pub fn filter_json_chunks((Int32, Int32, Int32), (Iter[String], Iter[String], Iter[String])) -> Iter[String]
 
 pub fn glob_match(String, String, is_dir? : Bool, case_sensitive? : Bool) -> Result[Bool, String]
@@ -128,6 +130,12 @@ pub(all) enum ExplainInputError {
 pub fn ExplainInputError::message(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub(all) enum ExplainReadError[E] {
+  RuleReadFailed(Int32, E)
+  InputFailed(ExplainInputError)
+}
+
+#derive(Eq, @debug.Debug)
 pub struct FilterReport {
   included : Array[PathDecision]
   ignored : Array[PathDecision]
@@ -237,6 +245,13 @@ pub struct RuleFileInput {
   content : String
 }
 pub fn RuleFileInput::new(String, String, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct RuleFileLocation {
+  file : String
+  scope_dir : String
+}
+pub fn RuleFileLocation::new(String, String) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct RuleSet {
