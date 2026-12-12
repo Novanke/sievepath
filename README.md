@@ -26,7 +26,7 @@
 在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
 
 ```sh
-moon add Novanke/sievepath@0.1.8
+moon add Novanke/sievepath@0.1.9
 ```
 
 在需要使用的包的 `moon.pkg` 中导入：
@@ -86,7 +86,7 @@ moon run examples/impact_sdk --target js --release --deny-warn
 
 ## 离线命令行工具（CLI）
 
-核心逻辑完全由 MoonBit 编写，仅通过 `cmd/main/host.mbt` 适配 Node.js 文件系统与进程接口。
+筛选、规则求值和 JSON 格式化由 MoonBit 实现。CLI 通过 Node.js 适配目录扫描、临时文件与标准输出。
 
 ### 构建 CLI
 
@@ -95,6 +95,8 @@ moon build --target js --release --deny-warn
 ```
 
 编译产物位于 `_build/js/release/build/cmd/main/main.js`。
+
+`filter` 按目录顺序扫描一次，每批最多求值 512 个条目。较大的路径快照和结果分组会写到系统临时目录，筛选前请确认临时目录可写且磁盘空间充足。命令正常结束或处理已捕获的错误时会清理暂存文件，系统强制终止可能留下 `sievepath-filter-*` 目录。
 
 ### 常用子命令
 
@@ -170,7 +172,7 @@ node scripts/verify_gitignore.mjs
 
 批量筛选在同一批次内复用父目录的剪枝判定。可用两个版本的 JS 构建产物运行 `node scripts/benchmark_filter.mjs <before.js> <after.js>`，在真实临时目录中同时验证输出一致性并测量耗时和峰值内存。 [实测记录](docs/architecture.md#5-批量筛选实测)
 
-`filter --json` 按片段写出同一 JSON 文档，支持标准输出慢速管道。MoonBit 调用方可通过 `FilterReport::json_chunks()` 按需读取片段，通过 `to_json_string()` 获取完整字符串。 [分块输出实测](docs/architecture.md#6-json-分块输出实测)
+`filter --json` 保持原有字段、分组顺序和组内顺序，并在标准输出缓冲区满时等待。MoonBit 调用方可通过 `FilterReport::json_chunks()` 按需读取片段，通过 `to_json_string()` 获取完整字符串。 [大目录实测](docs/architecture.md#7-大目录扫描与结果暂存实测)
 
 ---
 

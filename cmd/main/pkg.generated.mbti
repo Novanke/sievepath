@@ -6,6 +6,8 @@ package "Novanke/sievepath/cmd/main"
 // Errors
 
 // Types and methods
+type FilterSpool
+
 type ScannedDir
 
 // Type aliases

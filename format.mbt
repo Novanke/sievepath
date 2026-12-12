@@ -12,25 +12,34 @@ fn hex_nibble(n : Int32) -> Char {
 /// 将字符串按 RFC 8259 转义为 JSON 字符串字面量（含首尾双引号）。
 fn write_json_string(buf : StringBuilder, s : String) -> Unit {
   buf.write_char('"')
-  for c in s {
-    let code = c.to_int()
-    if c == '"' {
-      buf.write_string("\\\"")
-    } else if c == '\\' {
-      buf.write_string("\\\\")
-    } else if c == '\n' {
-      buf.write_string("\\n")
-    } else if c == '\r' {
-      buf.write_string("\\r")
-    } else if c == '\t' {
-      buf.write_string("\\t")
-    } else if code < 0x20 {
-      buf.write_string("\\u00")
-      buf.write_char(hex_nibble((code >> 4) & 0xf))
-      buf.write_char(hex_nibble(code & 0xf))
-    } else {
-      buf.write_char(c)
+  let view = s[:]
+  let mut start = 0
+  for index in 0..<view.length() {
+    let code = view[index].to_int()
+    if code >= 0x20 && code != 0x22 && code != 0x5c {
+      continue
     }
+    if start < index {
+      buf.write_view(s.exact_view(start~, end=index))
+    }
+    match code {
+      0x22 => buf.write_string("\\\"")
+      0x5c => buf.write_string("\\\\")
+      0x0a => buf.write_string("\\n")
+      0x0d => buf.write_string("\\r")
+      0x09 => buf.write_string("\\t")
+      _ => {
+        buf.write_string("\\u00")
+        buf.write_char(hex_nibble((code >> 4) & 0xf))
+        buf.write_char(hex_nibble(code & 0xf))
+      }
+    }
+    start = index + 1
+  }
+  if start == 0 {
+    buf.write_string(s)
+  } else if start < view.length() {
+    buf.write_view(s.exact_view(start~))
   }
   buf.write_char('"')
 }
@@ -180,17 +189,10 @@ pub fn ExplainDetail::to_json_string(self : ExplainDetail) -> String {
 }
 
 ///|
-/// 按需生成批量过滤报告的 JSON 片段。依次拼接片段即为完整输出，
-/// 不含 CLI 追加的换行。每个块在完整条目之间切分。
-pub fn FilterReport::json_chunks(self : FilterReport) -> Iter[String] {
-  let header = StringBuilder()
-  header.write_string("{\"included_count\":")
-  header.write_string(self.included.length().to_string())
-  header.write_string(",\"ignored_count\":")
-  header.write_string(self.ignored.length().to_string())
-  header.write_string(",\"invalid_count\":")
-  header.write_string(self.invalid_paths.length().to_string())
-  header.write_string(",\"included\":[")
+/// 依次返回保留、忽略和无效三个分组的 JSON 记录迭代器，各记录可独立解析。
+pub fn FilterReport::json_records(
+  self : FilterReport,
+) -> (Iter[String], Iter[String], Iter[String]) {
   let included = self.included.iter().map(d => d.to_json_string())
   let ignored = self.ignored.iter().map(d => d.to_json_string())
   let invalid = self.invalid_paths
@@ -205,12 +207,32 @@ pub fn FilterReport::json_chunks(self : FilterReport) -> Iter[String] {
       buf.write_char('}')
       buf.to_string()
     })
+  (included, ignored, invalid)
+}
+
+///|
+/// Wrap the three comma-separated JSON sections in the filter report envelope.
+/// Counts and sections both use included, ignored, invalid order.
+pub fn filter_json_chunks(
+  counts : (Int32, Int32, Int32),
+  sections : (Iter[String], Iter[String], Iter[String]),
+) -> Iter[String] {
+  let (included_count, ignored_count, invalid_count) = counts
+  let (included, ignored, invalid) = sections
+  let header = StringBuilder()
+  header.write_string("{\"included_count\":")
+  header.write_string(included_count.to_string())
+  header.write_string(",\"ignored_count\":")
+  header.write_string(ignored_count.to_string())
+  header.write_string(",\"invalid_count\":")
+  header.write_string(invalid_count.to_string())
+  header.write_string(",\"included\":[")
   let fragments = Iter::singleton(header.to_string())
-    .concat(included.intersperse(","))
+    .concat(included)
     .concat(Iter::singleton("],\"ignored\":["))
-    .concat(ignored.intersperse(","))
+    .concat(ignored)
     .concat(Iter::singleton("],\"invalid_paths\":["))
-    .concat(invalid.intersperse(","))
+    .concat(invalid)
     .concat(Iter::singleton("]}"))
   Iter(() => {
     let buf = StringBuilder()
@@ -230,6 +252,20 @@ pub fn FilterReport::json_chunks(self : FilterReport) -> Iter[String] {
       Some(buf.to_string())
     }
   })
+}
+
+///|
+/// 按需生成批量过滤报告的 JSON 片段，不含 CLI 追加的换行。
+pub fn FilterReport::json_chunks(self : FilterReport) -> Iter[String] {
+  let (included, ignored, invalid) = self.json_records()
+  filter_json_chunks(
+    (self.included.length(), self.ignored.length(), self.invalid_paths.length()),
+    (
+      included.intersperse(","),
+      ignored.intersperse(","),
+      invalid.intersperse(","),
+    ),
+  )
 }
 
 ///|

@@ -11,6 +11,10 @@ test "normalize_path handles cross-platform separators, dots, and trailing slash
 
   let p3 = @sievepath.normalize_path("a/b/../c/./file.txt").unwrap()
   assert_eq(p3.canonical, "a/c/file.txt")
+
+  let p4 = @sievepath.normalize_path("资料//🦊\\./样例.txt").unwrap()
+  assert_eq(p4.segments, ["资料", "🦊", "样例.txt"])
+  assert_eq(p4.canonical, "资料/🦊/样例.txt")
 }
 
 ///|
@@ -18,6 +22,10 @@ test "normalize_path rejects empty, root-only, null-byte, and escaping paths" {
   assert_eq(@sievepath.normalize_path(""), Err(@sievepath.EmptyPath))
   assert_eq(@sievepath.normalize_path("./"), Err(@sievepath.EmptyPath))
   assert_eq(@sievepath.normalize_path("a\u{0000}b"), Err(@sievepath.NullByte))
+  assert_eq(
+    @sievepath.normalize_path("../a\u{0000}b"),
+    Err(@sievepath.NullByte),
+  )
   assert_eq(
     @sievepath.normalize_path("../secret.env"),
     Err(@sievepath.ParentEscape("../secret.env")),

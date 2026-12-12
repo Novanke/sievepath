@@ -12,6 +12,8 @@ pub fn compare_rulesets_paths(RuleSet, RuleSet, Array[String]) -> ImpactReport
 
 pub fn compile_rule(String) -> Result[CompiledRule, PatternError]
 
+pub fn filter_json_chunks((Int32, Int32, Int32), (Iter[String], Iter[String], Iter[String])) -> Iter[String]
+
 pub fn glob_match(String, String, is_dir? : Bool, case_sensitive? : Bool) -> Result[Bool, String]
 
 pub fn join_segments(Array[String]) -> String
@@ -123,6 +125,7 @@ pub struct FilterReport {
   invalid_paths : Array[(String, PathError)]
 }
 pub fn FilterReport::json_chunks(Self) -> Iter[String]
+pub fn FilterReport::json_records(Self) -> (Iter[String], Iter[String], Iter[String])
 pub fn FilterReport::to_json_string(Self) -> String
 
 #derive(Eq, @debug.Debug)

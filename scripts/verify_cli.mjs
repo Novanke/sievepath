@@ -9,13 +9,15 @@ const cliEntry = path.resolve(
 );
 assert.ok(fs.existsSync(cliEntry), `CLI bundle not found at ${cliEntry}`);
 
-function runCli(args) {
+function runCli(args, env = process.env) {
   return spawnSync(process.execPath, [cliEntry, ...args], {
     encoding: "utf8",
+    env,
   });
 }
 
-const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "sievepath-cli-"));
+const tempParent = fs.realpathSync(os.tmpdir());
+const tmpRoot = fs.mkdtempSync(path.join(tempParent, "sievepath-cli-"));
 
 function writeFile(rel, content) {
   const full = path.join(tmpRoot, rel);
@@ -144,20 +146,36 @@ try {
   }
 
   writeFile("large/.gitignore", "dist/\n");
-  for (let i = 0; i < 512; i++) {
-    writeFile("large/dist/part-" + String(i).padStart(4, "0") + ".zip", "fixture\n");
+  const large = path.join(tmpRoot, "large");
+  const largeEnv = { ...process.env, TMPDIR: large, TEMP: large, TMP: large };
+  const lastFile = i => "dist/part-" + String(i).padStart(4, "0") + "-🦊" + "x".repeat(80) + ".zip";
+  for (let i = 0; i < 768; i++) {
+    writeFile("large/" + lastFile(i), "fixture\n");
   }
-  const streamed = runCli(["filter", path.join(tmpRoot, "large"), "--json"]);
+  const streamed = runCli(["filter", large, "--json"], largeEnv);
   assert.equal(streamed.status, 0, streamed.stderr);
   assert.ok(Buffer.byteLength(streamed.stdout) > 128 * 1024);
   assert.ok(streamed.stdout.endsWith("]}\n"));
   const streamedReport = JSON.parse(streamed.stdout);
-  assert.equal(streamedReport.ignored_count, 513);
-  assert.equal(streamedReport.ignored.at(-1).path, "dist/part-0511.zip");
+  assert.equal(streamedReport.ignored_count, 769);
+  assert.deepEqual(streamedReport.included.map(entry => entry.path), [".gitignore"]);
+  assert.equal(streamedReport.ignored.at(-1).path, lastFile(767));
+  assert.ok(streamedReport.ignored.slice(1).every((entry, index) => entry.path === lastFile(index)));
   assert.equal(streamedReport.ignored.at(-1).trace[0].matched_target, "dist");
   assert.equal(streamedReport.invalid_count, 0);
+  assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (9 end-to-end scenarios).");
+  const textSpool = runCli(["filter", large, "--show-ignored"], largeEnv);
+  assert.equal(textSpool.status, 0, textSpool.stderr);
+  assert.equal(textSpool.stdout, "dist/\n" + Array.from({ length: 768 }, (_, i) => lastFile(i) + "\n").join(""));
+  const badSpool = runCli(["filter", large, "--rules", path.join(tmpRoot, "missing"), "--json"], largeEnv);
+  assert.equal(badSpool.status, 1);
+  assert.equal(badSpool.stdout, "");
+  assert.match(badSpool.stderr, /failed to read rule file/);
+  assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
+
+  console.log("CLI verification passed (11 end-to-end scenarios).");
 } finally {
+  assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

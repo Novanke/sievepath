@@ -31,33 +31,42 @@ fn scan_real_dir(
   root : String,
   ignore_name : String,
 ) -> Result[ScannedDir, String] {
-  let raw_items = host_scan_dir(root, ignore_name)
+  let raw_items : Array[FixedArray[String]] = []
+  let error = host_walk_dir(root, ignore_name, "", item => raw_items.push(item))
+  if error != "" {
+    return Err(error)
+  }
   let entries : Array[@sieve.PathEntry] = []
   let rule_files : Array[@sieve.RuleFileInput] = []
   for parts in raw_items {
     if parts.is_empty() {
       continue
     }
-    if parts[0] == "ERR" && parts.length() >= 2 {
-      return Err(parts[1])
-    } else if parts[0] == "D" && parts.length() >= 2 {
+    if parts[0] == "D" && parts.length() >= 2 {
       entries.push(@sieve.PathEntry::new(parts[1], is_dir=true))
     } else if parts[0] == "F" && parts.length() >= 2 {
       entries.push(@sieve.PathEntry::new(parts[1], is_dir=false))
     } else if parts[0] == "R" && parts.length() >= 4 {
-      let scope_dir = parts[1]
-      let rel_file = parts[2]
-      let abs_file = parts[3]
-      match read_text_file(abs_file) {
-        Err(err) => return Err("failed to read " + abs_file + ": " + err)
-        Ok(content) =>
-          rule_files.push(
-            @sieve.RuleFileInput::new(rel_file, scope_dir, content),
-          )
+      match read_scanned_rule(parts) {
+        Err(err) => return Err(err)
+        Ok(rules) => rule_files.push(rules)
       }
     }
   }
   Ok({ entries, rule_files, })
+}
+
+///|
+fn read_scanned_rule(
+  parts : FixedArray[String],
+) -> Result[@sieve.RuleFileInput, String] {
+  let scope_dir = parts[1]
+  let rel_file = parts[2]
+  let abs_file = parts[3]
+  match read_text_file(abs_file) {
+    Err(err) => Err("failed to read " + abs_file + ": " + err)
+    Ok(content) => Ok(@sieve.RuleFileInput::new(rel_file, scope_dir, content))
+  }
 }
 
 ///|
@@ -146,44 +155,18 @@ fn run_filter(args : Array[String]) -> Int32 {
   }
 
   let options = cli_eval_options(flat, case_insensitive)
-  let scan_name = if rules_override == "" { ignore_name } else { "" }
-  let scanned = match scan_real_dir(dir, scan_name) {
-    Ok(s) => s
-    Err(e) => {
-      host_write_stderr(e)
-      return 1
-    }
-  }
-  let rules = if rules_override != "" {
-    match load_single_rule_file(rules_override, options) {
-      Ok(rs) => rs
-      Err(e) => {
-        host_write_stderr(e)
-        return 1
+  with_filter_spool(spool => {
+    match scan_filter_rules(spool, dir, ignore_name, rules_override, options) {
+      Err(error) => {
+        host_write_stderr(error)
+        1
+      }
+      Ok(rules) => {
+        spool_filter_results(spool, rules, as_json, show_ignored)
+        0
       }
     }
-  } else {
-    match @sieve.RuleSet::from_files(scanned.rule_files, options~) {
-      Ok(rs) => rs
-      Err(e) => {
-        host_write_stderr(e.message())
-        return 1
-      }
-    }
-  }
-
-  let report = rules.filter_entries(scanned.entries)
-  if as_json {
-    let chunks = report.json_chunks()
-    host_write_json(() => chunks.next().unwrap_or(""))
-  } else {
-    let list = if show_ignored { report.ignored } else { report.included }
-    for item in list {
-      let suffix = if item.is_dir { "/" } else { "" }
-      println(item.path + suffix)
-    }
-  }
-  0
+  })
 }
 
 ///|

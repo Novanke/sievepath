@@ -88,7 +88,8 @@ fn match_segment_in_mode(
   } else {
     text.iter()
   }
-  let mut dp = Array::make(m + 1, false)
+  let mut dp = FixedArray::make(m + 1, false)
+  let mut next = FixedArray::make(m + 1, false)
   dp[0] = true
   for j = 0; j < m; j = j + 1 {
     if dp[j] && atoms[j] == AnySeq {
@@ -96,7 +97,7 @@ fn match_segment_in_mode(
     }
   }
   for c in chars {
-    let next = Array::make(m + 1, false)
+    next.fill(false)
     for j = 0; j < m; j = j + 1 {
       if !dp[j] {
         continue
@@ -119,7 +120,9 @@ fn match_segment_in_mode(
         next[j + 1] = true
       }
     }
+    let previous = dp
     dp = next
+    next = previous
   }
   dp[m]
 }
@@ -148,7 +151,8 @@ fn match_path_segment_view(
   gitignore~ : Bool,
 ) -> Bool {
   let m = pat_segs.length()
-  let mut dp = Array::make(m + 1, false)
+  let mut dp = FixedArray::make(m + 1, false)
+  let mut next = FixedArray::make(m + 1, false)
   dp[0] = true
   for j = 0; j < m; j = j + 1 {
     if dp[j] && pat_segs[j] == GlobStar {
@@ -156,7 +160,7 @@ fn match_path_segment_view(
     }
   }
   for seg in path_segs {
-    let next = Array::make(m + 1, false)
+    next.fill(false)
     for j = 0; j < m; j = j + 1 {
       if !dp[j] {
         continue
@@ -174,7 +178,9 @@ fn match_path_segment_view(
         next[j + 1] = true
       }
     }
+    let previous = dp
     dp = next
+    next = previous
   }
   dp[m]
 }
@@ -186,17 +192,23 @@ pub fn CompiledRule::matches_relative(
   rel_path : NormalizedPath,
   case_sensitive~ : Bool = true,
 ) -> Bool {
-  self.match_relative(rel_path, case_sensitive~, gitignore=false)
+  self.match_relative(
+    rel_path.segments.exact_view(),
+    is_dir=rel_path.is_dir,
+    case_sensitive~,
+    gitignore=false,
+  )
 }
 
 ///|
 fn CompiledRule::match_relative(
   self : CompiledRule,
-  rel_path : NormalizedPath,
+  path_segments : ArrayView[String],
+  is_dir~ : Bool,
   case_sensitive~ : Bool,
   gitignore~ : Bool,
 ) -> Bool {
-  if self.dir_only && !rel_path.is_dir {
+  if self.dir_only && !is_dir {
     return false
   }
   let pattern = if gitignore {
@@ -205,7 +217,6 @@ fn CompiledRule::match_relative(
     self.segments
   }
   if self.anchored {
-    let path_segments = rel_path.segments
     if gitignore && pattern.last() == Some(GlobStar) {
       if path_segments.is_empty() {
         return false
@@ -213,14 +224,14 @@ fn CompiledRule::match_relative(
       // 为末尾的 `/**` 保留一个路径段，其余段仍按原有 Glob 规则匹配。
       return match_path_segment_view(
         pattern,
-        path_segments.exact_view(end=path_segments.length() - 1),
+        path_segments[:path_segments.length() - 1],
         case_sensitive~,
         gitignore~,
       )
     }
     return match_path_segment_view(
       pattern,
-      path_segments.exact_view(),
+      path_segments,
       case_sensitive~,
       gitignore~,
     )
@@ -229,17 +240,12 @@ fn CompiledRule::match_relative(
     match pattern[0] {
       GlobStar => true
       Segment(atoms) => {
-        let last = rel_path.segments[rel_path.segments.length() - 1]
+        let last = path_segments[path_segments.length() - 1]
         match_segment_in_mode(atoms, last, case_sensitive~, gitignore~)
       }
     }
   } else {
-    match_path_segment_view(
-      pattern,
-      rel_path.segments.exact_view(),
-      case_sensitive~,
-      gitignore~,
-    )
+    match_path_segment_view(pattern, path_segments, case_sensitive~, gitignore~)
   }
 }
 
@@ -260,10 +266,15 @@ fn CompiledRule::match_scoped(
   case_sensitive~ : Bool,
   gitignore~ : Bool,
 ) -> Bool {
-  match path.relative_to(self.scope_segments, case_sensitive~) {
-    None => false
-    Some(rel) => self.match_relative(rel, case_sensitive~, gitignore~)
+  if !path.has_child_scope(self.scope_segments, case_sensitive~) {
+    return false
   }
+  self.match_relative(
+    path.segments.exact_view(start=self.scope_segments.length()),
+    is_dir=path.is_dir,
+    case_sensitive~,
+    gitignore~,
+  )
 }
 
 ///|

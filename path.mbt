@@ -85,62 +85,37 @@ fn parse_raw_segments(
   raw : String,
   backslash_separator~ : Bool,
 ) -> Result[(Array[String], Bool), PathError] {
-  let chars = raw.to_array()
-  for c in chars {
-    if c == '\u{0000}' {
-      return Err(NullByte)
-    }
+  if raw.contains("\u{0000}") {
+    return Err(NullByte)
   }
-  fn is_separator(c : Char) -> Bool {
-    c == '/' || (backslash_separator && c == '\\')
+  fn is_separator(unit : UInt16) -> Bool {
+    unit == 0x2f || (backslash_separator && unit == 0x5c)
   }
-  let has_trailing_slash = if chars.length() > 0 {
-    let last = chars[chars.length() - 1]
-    is_separator(last)
-  } else {
-    false
-  }
-
+  let view = raw[:]
+  let length = view.length()
+  let has_trailing_slash = length > 0 && is_separator(view[length - 1])
   let stack : Array[String] = []
-  let current = StringBuilder()
-  let mut has_token = false
-
-  fn flush_token() -> Result[Unit, PathError] {
-    if !has_token {
-      return Ok(())
+  let mut start = 0
+  for index in 0..<=length {
+    if index < length && !is_separator(view[index]) {
+      continue
     }
-    let seg = current.to_string()
-    current.reset()
-    has_token = false
-    if seg == "" || seg == "." {
-      return Ok(())
-    }
-    if seg == ".." {
-      if stack.is_empty() {
-        return Err(ParentEscape(raw))
+    if start < index {
+      let segment = raw.exact_view(start~, end=index).to_owned()
+      match segment {
+        "." => ()
+        ".." => {
+          if stack.is_empty() {
+            return Err(ParentEscape(raw))
+          }
+          let _ = stack.pop()
+        }
+        _ => stack.push(segment)
       }
-      let _ = stack.pop()
-      return Ok(())
     }
-    stack.push(seg)
-    Ok(())
+    start = index + 1
   }
-
-  for c in chars {
-    if is_separator(c) {
-      match flush_token() {
-        Ok(_) => ()
-        Err(e) => return Err(e)
-      }
-    } else {
-      current.write_char(c)
-      has_token = true
-    }
-  }
-  match flush_token() {
-    Ok(_) => Ok((stack, has_trailing_slash))
-    Err(e) => Err(e)
-  }
+  Ok((stack, has_trailing_slash))
 }
 
 ///|
@@ -226,18 +201,28 @@ pub fn NormalizedPath::relative_to(
   if scope_segments.is_empty() {
     return Some(self)
   }
-  if self.segments.length() <= scope_segments.length() {
-    return None
-  }
-  for i = 0; i < scope_segments.length(); i = i + 1 {
-    if !segment_equal(self.segments[i], scope_segments[i], case_sensitive) {
-      return None
-    }
-  }
+  guard self.has_child_scope(scope_segments, case_sensitive~) else { None }
   let sub : Array[String] = []
   for i = scope_segments.length(); i < self.segments.length(); i = i + 1 {
     sub.push(self.segments[i])
   }
   let canonical = join_segments(sub)
   Some({ raw: self.raw, canonical, segments: sub, is_dir: self.is_dir, })
+}
+
+///|
+fn NormalizedPath::has_child_scope(
+  self : NormalizedPath,
+  scope_segments : Array[String],
+  case_sensitive~ : Bool,
+) -> Bool {
+  if self.segments.length() <= scope_segments.length() {
+    return false
+  }
+  for i in 0..<scope_segments.length() {
+    if !segment_equal(self.segments[i], scope_segments[i], case_sensitive) {
+      return false
+    }
+  }
+  true
 }
