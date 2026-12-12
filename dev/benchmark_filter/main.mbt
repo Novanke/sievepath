@@ -10,6 +10,7 @@ fn create_fixture(
   root : String,
   leaf_directories : Int32,
   files_per_leaf : Int32,
+  explain~ : Bool = false,
 ) -> Array[String] {
   make_directory(root)
   let suffixes = ["txt", "log", "tmp", "trace"]
@@ -22,7 +23,15 @@ fn create_fixture(
   for group in 0..<8 {
     let directory = "\{root}/workspace/group-\{group}"
     make_directory(directory)
-    write_file("\{directory}/.gitignore", "*.trace\n!keep.trace\n")
+    let rules = "*.trace\n!keep.trace\n" +
+      (if explain && group == 0 {
+        "# Earlier sibling rule\n[invalid\n!file-0.txt\n"
+      } else if explain && group == 1 {
+        "*.txt\n!file-0.txt\n"
+      } else {
+        ""
+      })
+    write_file("\{directory}/.gitignore", rules)
   }
   let targets = []
   for leaf in 0..<leaf_directories {
@@ -52,15 +61,68 @@ fn measure(
   directory : String,
   output : String,
   metrics : String,
+  target~ : String = "",
 ) -> Sample {
   let mut wall_ms = 0.0
   let mut peak_kib = 0
-  timed_filter(runner, bundle, directory, output, metrics, (wall, peak) => {
+  timed_cli(runner, bundle, directory, output, metrics, target, (wall, peak) => {
     wall_ms = wall
     peak_kib = peak
   })
   guard peak_kib > 0 else { abort("Node did not report peak RSS") }
   { wall_ms, peak_kib, sha256: sha256(output), }
+}
+
+///|
+let trials_per_build : Int32 = 5
+
+///|
+fn compare_trials(
+  runner : String,
+  before : String,
+  after : String,
+  directory : String,
+  output : String,
+  metrics : String,
+  expected_hash : String,
+  target~ : String = "",
+) -> (Json, Json) {
+  let bundles = [before, after]
+  let samples : FixedArray[Array[Sample]] = [[], []]
+  for trial in 0..<trials_per_build {
+    for offset in 0..<bundles.length() {
+      // Reverse the two builds on alternate trials.
+      let index = (trial + offset) % bundles.length()
+      let sample = measure(
+        runner,
+        bundles[index],
+        directory,
+        output,
+        metrics,
+        target~,
+      )
+      guard sample.sha256 == expected_hash else {
+        abort("Timed CLI JSON differs for \{bundles[index]}")
+      }
+      samples[index].push(sample)
+    }
+  }
+  (summarize(samples[0]), summarize(samples[1]))
+}
+
+///|
+fn verify_explanations(
+  before : String,
+  after : String,
+  directory : String,
+  targets : Array[String],
+) -> Unit {
+  for target in targets {
+    guard explain_bytes(before, directory, target) ==
+      explain_bytes(after, directory, target) else {
+      abort("Explain JSON differs for \{target}")
+    }
+  }
 }
 
 ///|
@@ -96,44 +158,36 @@ fn run_fixture(
   guard before_warm.sha256 == after_warm.sha256 else {
     abort("Warmup filter JSON differs")
   }
-  for target in targets {
-    guard explain_bytes(before, directory, target) ==
-      explain_bytes(after, directory, target) else {
-      abort("Explain JSON differs for \{target}")
-    }
-  }
-  let trials = 5
-  let bundles = [before, after]
-  let samples : FixedArray[Array[Sample]] = [[], []]
-  for trial in 0..<trials {
-    for offset in 0..<bundles.length() {
-      // Reverse the two builds on alternate trials.
-      let index = (trial + offset) % bundles.length()
-      let sample = measure(runner, bundles[index], directory, output, metrics)
-      guard sample.sha256 == before_warm.sha256 else {
-        abort("Timed filter JSON differs")
-      }
-      samples[index].push(sample)
-    }
-  }
+  verify_explanations(before, after, directory, targets)
+  let (before_summary, after_summary) = compare_trials(
+    runner,
+    before,
+    after,
+    directory,
+    output,
+    metrics,
+    before_warm.sha256,
+  )
   {
     "fixture": Json::string(name),
     "dataFiles": Json::number((leaf_directories * files_per_leaf).to_double()),
     "leafDirectories": Json::number(leaf_directories.to_double()),
-    "trialsPerBuild": Json::number(trials.to_double()),
+    "trialsPerBuild": Json::number(trials_per_build.to_double()),
     "explainCases": Json::number(targets.length().to_double()),
     "resultBytes": Json::number(file_size(output).to_double()),
     "resultSha256": Json::string(before_warm.sha256),
-    "before": summarize(samples[0]),
-    "after": summarize(samples[1]),
+    "before": before_summary,
+    "after": after_summary,
   }
 }
 
 ///|
 fn main {
   let args = arguments()
-  guard args.length() == 3 else {
-    abort("Run node scripts/benchmark_filter.mjs <before.js> <after.js>")
+  guard args.length() == 3 || (args.length() == 4 && args[3] == "--explain") else {
+    abort(
+      "Run node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain]",
+    )
   }
   let runner = args[0]
   let before = args[1]
@@ -149,11 +203,12 @@ fn main {
       "cpu": Json::string(host[2]),
     }
     println(environment.stringify())
+    let run = if args.length() == 4 { run_explain_fixture } else { run_fixture }
     println(
-      run_fixture(temp, "shared-parents", 128, 256, runner, before, after).stringify(),
+      run(temp, "shared-parents", 128, 256, runner, before, after).stringify(),
     )
     println(
-      run_fixture(temp, "sparse-parents", 6000, 1, runner, before, after).stringify(),
+      run(temp, "sparse-parents", 6000, 1, runner, before, after).stringify(),
     )
   })
 }

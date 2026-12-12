@@ -9,15 +9,17 @@ import { fileURLToPath } from "node:url";
 const script = fileURLToPath(import.meta.url);
 
 if (process.argv[2] === "--measure") {
-  const [, , , bundle, directory, metricFile] = process.argv;
-  process.argv = [process.execPath, bundle, "filter", directory, "--json"];
+  const [, , , bundle, directory, metricFile, target] = process.argv;
+  const command = target ? ["explain", directory, target] : ["filter", directory];
+  process.argv = [process.execPath, bundle, ...command, "--json"];
   process.once("exit", () => {
     fs.writeFileSync(metricFile, JSON.stringify(process.resourceUsage()));
   });
   createRequire(import.meta.url)(bundle);
 } else {
-  const [, , before, after] = process.argv;
-  assert.ok(before && after, "usage: node scripts/benchmark_filter.mjs <before.js> <after.js>");
+  const [, , before, after, ...flags] = process.argv;
+  assert.ok(before && after && (flags.length === 0 || (flags.length === 1 && flags[0] === "--explain")),
+    "usage: node scripts/benchmark_filter.mjs <before.js> <after.js> [--explain]");
   const parent = fs.realpathSync(os.tmpdir());
   const buildDir = fs.mkdtempSync(path.join(parent, "sievepath-bench-build-"));
   try {
@@ -28,7 +30,7 @@ if (process.argv[2] === "--measure") {
     if (build.error) throw build.error;
     assert.equal(build.status, 0, build.stderr + build.stdout);
     const driver = path.join(buildDir, "js/release/build/dev/benchmark_filter/benchmark_filter.js");
-    const run = spawnSync(process.execPath, [driver, script, path.resolve(before), path.resolve(after)], {
+    const run = spawnSync(process.execPath, [driver, script, path.resolve(before), path.resolve(after), ...flags], {
       stdio: "inherit",
     });
     if (run.error) throw run.error;

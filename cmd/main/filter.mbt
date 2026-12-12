@@ -8,29 +8,30 @@ fn scan_filter_rules(
 ) -> Result[@sieve.RuleSet, String] {
   let rule_rows : Array[FixedArray[String]] = []
   let scan_name = if rules_override == "" { ignore_name } else { "" }
-  let error = host_walk_dir(root, scan_name, spool.directory(), row => {
-    if row[0] == "R" {
-      rule_rows.push(row)
-    } else {
-      // A real file name cannot contain NUL, even when it contains LF.
-      spool.append_path(row[0] + row[1] + "\u{0000}")
-    }
-  })
+  let error = host_walk_dir(
+    root,
+    scan_name,
+    spool.directory(),
+    visit_paths=true,
+    row => {
+      if row[0] == "R" {
+        rule_rows.push(row)
+      } else {
+        // A real file name cannot contain NUL, even when it contains LF.
+        spool.append_path(row[0] + row[1] + "\u{0000}")
+      }
+    },
+  )
   if error != "" {
     return Err(error)
   }
   if rules_override != "" {
     return load_single_rule_file(rules_override, options)
   }
-  let rule_files = []
-  for row in rule_rows {
-    match read_scanned_rule(row) {
-      Err(error) => return Err(error)
-      Ok(file) => rule_files.push(file)
-    }
-  }
-  @sieve.RuleSet::from_files(rule_files, options~).map_err(error => {
-    error.message()
+  read_scanned_rules(rule_rows).bind(rule_files => {
+    @sieve.RuleSet::from_files(rule_files, options~).map_err(error => {
+      error.message()
+    })
   })
 }
 

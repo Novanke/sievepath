@@ -19,6 +19,10 @@ extern "js" fn write_file(file : String, content : String) -> Unit =
   #| (file, content) => { require("node:fs").writeFileSync(file, content, "utf8"); }
 
 ///|
+extern "js" fn read_file(file : String) -> String =
+  #| file => require("node:fs").readFileSync(file, "utf8")
+
+///|
 extern "js" fn file_size(file : String) -> Int32 =
   #| file => require("node:fs").statSync(file).size
 
@@ -57,22 +61,23 @@ extern "js" fn sha256(file : String) -> String =
   #| }
 
 ///|
-extern "js" fn timed_filter(
+extern "js" fn timed_cli(
   runner : String,
   bundle : String,
   directory : String,
   output : String,
   metrics : String,
+  target : String,
   collect : (Double, Int32) -> Unit,
 ) -> Unit =
-  #| (runner, bundle, directory, output, metrics, collect) => {
+  #| (runner, bundle, directory, output, metrics, target, collect) => {
   #|   const fs = require("node:fs");
   #|   const { spawnSync } = require("node:child_process");
   #|   const fd = fs.openSync(output, "w");
   #|   const start = performance.now();
   #|   let result;
   #|   try {
-  #|     result = spawnSync(process.execPath, [runner, "--measure", bundle, directory, metrics], {
+  #|     result = spawnSync(process.execPath, [runner, "--measure", bundle, directory, metrics, target], {
   #|       stdio: ["ignore", fd, "inherit"],
   #|     });
   #|   } finally {
@@ -80,7 +85,7 @@ extern "js" fn timed_filter(
   #|   }
   #|   const wallMs = performance.now() - start;
   #|   if (result.error) throw result.error;
-  #|   if (result.status !== 0) throw new Error("filter failed for " + bundle);
+  #|   if (result.status !== 0) throw new Error("CLI failed for " + bundle);
   #|   const { maxRSS } = JSON.parse(fs.readFileSync(metrics, "utf8"));
   #|   collect(wallMs, maxRSS);
   #| }

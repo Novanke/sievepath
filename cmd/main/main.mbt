@@ -1,20 +1,10 @@
 ///|
 fn read_text_file(path : String) -> Result[String, String] {
   let raw = host_read_file(path)
-  if raw.has_prefix("OK:") {
-    let chars = raw.to_array()
-    let buf = StringBuilder()
-    for i = 3; i < chars.length(); i = i + 1 {
-      buf.write_char(chars[i])
-    }
-    Ok(buf.to_string())
-  } else if raw.has_prefix("ERR:") {
-    let chars = raw.to_array()
-    let buf = StringBuilder()
-    for i = 4; i < chars.length(); i = i + 1 {
-      buf.write_char(chars[i])
-    }
-    Err(buf.to_string())
+  if raw.strip_prefix("OK:") is Some(content) {
+    Ok(content.to_owned())
+  } else if raw.strip_prefix("ERR:") is Some(error) {
+    Err(error.to_owned())
   } else {
     Err("unexpected host read response")
   }
@@ -30,30 +20,36 @@ struct ScannedDir {
 fn scan_real_dir(
   root : String,
   ignore_name : String,
+  visit_paths~ : Bool,
 ) -> Result[ScannedDir, String] {
-  let raw_items : Array[FixedArray[String]] = []
-  let error = host_walk_dir(root, ignore_name, "", item => raw_items.push(item))
+  let entries : Array[@sieve.PathEntry] = []
+  let rule_rows : Array[FixedArray[String]] = []
+  let error = host_walk_dir(root, ignore_name, "", visit_paths~, row => {
+    if row[0] == "R" {
+      rule_rows.push(row)
+    } else {
+      entries.push(@sieve.PathEntry::new(row[1], is_dir=row[0] == "D"))
+    }
+  })
   if error != "" {
     return Err(error)
   }
-  let entries : Array[@sieve.PathEntry] = []
+  read_scanned_rules(rule_rows).map(rule_files => { entries, rule_files, })
+}
+
+///|
+// Read rule files only after traversal so scan errors keep priority.
+fn read_scanned_rules(
+  rows : Array[FixedArray[String]],
+) -> Result[Array[@sieve.RuleFileInput], String] {
   let rule_files : Array[@sieve.RuleFileInput] = []
-  for parts in raw_items {
-    if parts.is_empty() {
-      continue
-    }
-    if parts[0] == "D" && parts.length() >= 2 {
-      entries.push(@sieve.PathEntry::new(parts[1], is_dir=true))
-    } else if parts[0] == "F" && parts.length() >= 2 {
-      entries.push(@sieve.PathEntry::new(parts[1], is_dir=false))
-    } else if parts[0] == "R" && parts.length() >= 4 {
-      match read_scanned_rule(parts) {
-        Err(err) => return Err(err)
-        Ok(rules) => rule_files.push(rules)
-      }
+  for parts in rows {
+    match read_scanned_rule(parts) {
+      Err(err) => return Err(err)
+      Ok(rules) => rule_files.push(rules)
     }
   }
-  Ok({ entries, rule_files, })
+  Ok(rule_files)
 }
 
 ///|
@@ -227,7 +223,7 @@ fn run_explain(args : Array[String]) -> Int32 {
       }
     }
   } else {
-    let scanned = match scan_real_dir(dir, ignore_name) {
+    let scanned = match scan_real_dir(dir, ignore_name, visit_paths=false) {
       Ok(s) => s
       Err(e) => {
         host_write_stderr(e)
@@ -302,7 +298,7 @@ fn run_audit(args : Array[String]) -> Int32 {
   let rule_files : Array[@sieve.RuleFileInput] = []
   for target in targets {
     if host_is_dir(target) {
-      match scan_real_dir(target, ignore_name) {
+      match scan_real_dir(target, ignore_name, visit_paths=false) {
         Err(e) => {
           host_write_stderr(e)
           return 1
@@ -402,7 +398,7 @@ fn run_diff(args : Array[String]) -> Int32 {
       return 1
     }
   }
-  let scanned = match scan_real_dir(dir, "") {
+  let scanned = match scan_real_dir(dir, "", visit_paths=true) {
     Ok(s) => s
     Err(e) => {
       host_write_stderr(e)

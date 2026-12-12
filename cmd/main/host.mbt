@@ -44,19 +44,31 @@ extern "js" fn host_is_dir(path : String) -> Bool =
 ///|
 /// 按排序后的深度优先顺序访问扫描记录，路径以完整字符串跨越宿主边界。
 /// D/F 记录包含相对路径，R 记录包含作用域、相对路径和绝对路径。
+/// 只访问规则文件时，普通条目不会进入排序或递归期间保留的列表。
 /// 返回空串表示成功。跳过当前筛选创建的临时目录。
 extern "js" fn host_walk_dir(
   root : String,
   ignore_name : String,
   skip_directory : String,
+  visit_paths~ : Bool,
   visit : (FixedArray[String]) -> Unit,
 ) -> String =
-  #| (root, ignoreName, skipDirectory, visit) => {
+  #| (root, ignoreName, skipDirectory, visitPaths, visit) => {
   #|   const fs = require("node:fs");
   #|   const path = require("node:path");
   #|   let skip = "";
   #|   function walk(absDir, relPrefix) {
   #|     const entries = fs.readdirSync(absDir, { withFileTypes: true });
+  #|     if (!visitPaths) {
+  #|       let retained = 0;
+  #|       for (const ent of entries) {
+  #|         if (ent.name !== ".git" &&
+  #|             (ent.isDirectory() || (ent.name === ignoreName && ent.isFile()))) {
+  #|           entries[retained++] = ent;
+  #|         }
+  #|       }
+  #|       entries.length = retained;
+  #|     }
   #|     if (entries.length > 1) {
   #|       entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   #|     }
@@ -67,13 +79,13 @@ extern "js" fn host_walk_dir(
   #|       const rel = relPrefix === "" ? ent.name : relPrefix + "/" + ent.name;
   #|       if (isDir) {
   #|         if (rel === skip) continue;
-  #|         visit(["D", rel]);
+  #|         if (visitPaths) visit(["D", rel]);
   #|         walk(path.join(absDir, ent.name), rel);
   #|       } else {
   #|         if (ignoreName !== "" && ent.name === ignoreName) {
   #|           visit(["R", relPrefix, rel, path.join(absDir, ent.name)]);
   #|         }
-  #|         visit(["F", rel]);
+  #|         if (visitPaths) visit(["F", rel]);
   #|       }
   #|     }
   #|   }

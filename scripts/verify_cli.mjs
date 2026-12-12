@@ -80,6 +80,40 @@ try {
   const flatJson = JSON.parse(flatExplain.stdout);
   assert.equal(flatJson.decision.verdict, "included");
 
+  // Custom rule files in sibling scopes still advance global rule IDs.
+  const scoped = path.join(tmpRoot, "scoped");
+  writeFile("scoped/.gitignore", "z/\n");
+  writeFile("scoped/rules.skip", "*.log\n");
+  writeFile("scoped/a/rules.skip", "# comment\n\n[\n*.tmp\n");
+  writeFile("scoped/a/deep/rules.skip", "kept.log\n");
+  writeFile("scoped/z/rules.skip", "deep/kept.log\n");
+  writeFile("scoped/z/deep/rules.skip", "\n!kept.log\n");
+  writeFile("scoped/z/deep/kept.log", "fixture\n");
+  const explainScoped = runCli([
+    "explain", scoped, "z/deep/kept.log", "--ignore-name", "rules.skip", "--json",
+  ]);
+  assert.equal(explainScoped.status, 0, explainScoped.stderr);
+  const scopedDecision = JSON.parse(explainScoped.stdout).decision;
+  assert.equal(scopedDecision.verdict, "included");
+  assert.equal(scopedDecision.reason.rule_id, 5);
+  assert.deepEqual(scopedDecision.trace.map(step => [
+    step.rule_id, step.source.file, step.source.scope_dir, step.source.line,
+    step.source.raw_line, step.matched_target, step.superseded,
+  ]), [
+    [1, "rules.skip", "", 1, "*.log", "z/deep/kept.log", true],
+    [3, "z/rules.skip", "z", 1, "deep/kept.log", "z/deep/kept.log", true],
+    [5, "z/deep/rules.skip", "z/deep", 2, "!kept.log", "z/deep/kept.log", false],
+  ]);
+
+  const override = runCli([
+    "explain", path.join(tmpRoot, "missing"), "kept.log",
+    "--rules", path.join(scoped, "rules.skip"), "--json",
+  ]);
+  assert.equal(override.status, 0, override.stderr);
+  const overrideDecision = JSON.parse(override.stdout).decision;
+  assert.equal(overrideDecision.verdict, "ignored");
+  assert.equal(overrideDecision.reason.rule_id, 1);
+
   // 4. audit 子命令（捕获 repo/.gitignore 中的不可达反选，返回退出码 2）
   const auditBad = runCli(["audit", repoDir, "--json"]);
   assert.equal(auditBad.status, 2);
@@ -179,7 +213,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (11 end-to-end scenarios).");
+  console.log("CLI verification passed (13 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

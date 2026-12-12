@@ -26,7 +26,7 @@
 在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
 
 ```sh
-moon add Novanke/sievepath@0.1.10
+moon add Novanke/sievepath@0.1.11
 ```
 
 在需要使用的包的 `moon.pkg` 中导入：
@@ -97,6 +97,8 @@ moon build --target js --release --deny-warn
 编译产物位于 `_build/js/release/build/cmd/main/main.js`。
 
 `filter` 按目录顺序扫描一次，每批最多求值 512 个条目。较大的路径快照和结果分组会写到系统临时目录，筛选前请确认临时目录可写且磁盘空间充足。命令正常结束或处理已捕获的错误时会清理暂存文件，系统强制终止可能留下 `sievepath-filter-*` 目录。
+
+`explain` 为单个目标生成解释，只收集规则文件。为保留全局规则编号，它仍会查找兄弟目录中的规则文件。通过 `--rules <file>` 可直接使用指定的规则文件。
 
 ### 常用子命令
 
@@ -171,6 +173,8 @@ node scripts/verify_gitignore.mjs
 ```
 
 批量筛选在同一批次内复用父目录的剪枝判定。可用两个版本的 JS 构建产物运行 `node scripts/benchmark_filter.mjs <before.js> <after.js>`。命令先用 MoonBit 工具链构建基准驱动，然后在两组真实临时目录中验证输出一致性并测量耗时和峰值内存。
+
+在上述基准命令末尾加 `--explain`，可测量单路径解释，并对照带全局规则编号的完整 JSON。 [单路径解释实测](docs/architecture.md#9-单路径解释实测)
 
 `filter --json` 保持原有字段、分组顺序和组内顺序，并在标准输出缓冲区满时等待。MoonBit 调用方可通过 `FilterReport::json_chunks()` 按需读取片段，通过 `to_json_string()` 获取完整字符串。 [多目录与大目录实测](docs/architecture.md#8-多目录筛选实测)
 
