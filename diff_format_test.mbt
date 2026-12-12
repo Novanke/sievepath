@@ -263,3 +263,63 @@ test "impact output chunks preserve JSON grouping and text line layout" {
   assert_true(result.contains("\nNewly included:\n  + input/"))
   assert_true(result.has_suffix("\n  + input/🦊\t\"item-299\".txt"))
 }
+
+///|
+test "empty audit chunks preserve both report envelopes without CLI newline" {
+  let report = @sievepath.RuleSet::from_gitignore("# no rules\n")
+    .unwrap()
+    .audit()
+  assert_eq(report.json_chunks().collect(), [
+    "{\"rule_count\":0,\"error_count\":0,\"warning_count\":0,\"info_count\":0,\"findings\":[]}",
+  ])
+  assert_eq(report.text_chunks().collect(), [
+    "Audited 0 rules: 0 error(s), 0 warning(s), 0 info",
+  ])
+}
+
+///|
+test "audit chunks preserve syntax-first order, related sources and Unicode across boundaries" {
+  let input = StringBuilder()
+  input.write_string("dist/\n")
+  for n in 0..<512 {
+    input.write_string("!dist/📁\t\"文件-\{n}\".log\r\n")
+  }
+  input.write_string("[bad\n")
+  let report = @sievepath.RuleSet::from_gitignore(input.to_string())
+    .unwrap()
+    .audit()
+  assert_eq(report.error_count, 513)
+  let json_parts = report.json_chunks().collect()
+  let text_parts = report.text_chunks().collect()
+  for parts in [json_parts, text_parts] {
+    assert_true(parts.length() > 1)
+    assert_true(
+      parts.all(chunk => chunk.length() > 0 && chunk.length() < 67000),
+    )
+  }
+  let json = json_parts.join("")
+  let text = text_parts.join("")
+  assert_eq(json, report.to_json_string())
+  assert_eq(text, report.to_text())
+  assert_true(
+    json.contains(
+      "\"findings\":[{\"severity\":\"error\",\"kind\":\"syntax_error\"",
+    ),
+  )
+  assert_true(
+    json.contains(
+      "\"line\":513,\"raw_line\":\"!dist/📁\\t\\\"文件-511\\\".log\\r\"",
+    ),
+  )
+  assert_true(json.has_suffix("]}"))
+  assert_true(
+    text.has_prefix(
+      "Audited 513 rules: 513 error(s), 0 warning(s), 0 info\n[error][syntax_error] .gitignore:514",
+    ),
+  )
+  assert_true(
+    text.contains(".gitignore:513 (`!dist/📁\t\"文件-511\".log\r`)"),
+  )
+  assert_true(text.contains("\n  related: .gitignore:1 (`dist/`)\n  hint: "))
+  assert_false(text.has_suffix("\n"))
+}

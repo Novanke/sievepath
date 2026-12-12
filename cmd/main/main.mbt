@@ -371,11 +371,11 @@ fn run_audit(args : Array[String]) -> Int32 {
     }
   }
   let report = rules.audit()
-  if as_json {
-    println(report.to_json_string())
-  } else {
-    println(report.to_text())
-  }
+  let chunks = if as_json { report.json_chunks() } else { report.text_chunks() }
+  host_write_chunks(() => chunks.next().unwrap_or(""), true, () => (), error => {
+    host_set_exit_code(1)
+    host_write_stderr("audit: " + error)
+  })
   if report.has_errors() || (strict && report.warning_count > 0) {
     2
   } else {

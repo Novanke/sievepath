@@ -234,3 +234,80 @@ fn run_negation_fixture(
     "after": new_stats,
   }
 }
+
+///|
+/// 每个目录都有重复规则和最后一条全通配规则。仅产生警告，
+/// 便于在同一份报告上验证普通模式和严格模式的退出码。
+fn run_audit_output_fixture(
+  temp : String,
+  runner : String,
+  before : String,
+  after : String,
+) -> Unit {
+  let directory = "\{temp}/audit-output"
+  let groups = 128
+  let repeated = 256
+  let rules = StringBuilder()
+  for _ in 0..<repeated {
+    rules.write_string("reports/示例-📁-\"preview\".log\n")
+  }
+  rules.write_string("*\n")
+  let content = rules.to_string()
+  for index in 0..<groups {
+    let folder = "\{directory}/packages/module-\{index}"
+    make_directory(folder)
+    write_file("\{folder}/.gitignore", content)
+  }
+  let output = "\{temp}/audit-output.txt"
+  let metrics = "\{temp}/metrics.json"
+  for as_json in [false, true] {
+    let command : FixedArray[String] = if as_json {
+      ["audit", directory, "--json"]
+    } else {
+      ["audit", directory]
+    }
+    let strict : FixedArray[String] = if as_json {
+      ["audit", directory, "--json", "--strict"]
+    } else {
+      ["audit", directory, "--strict"]
+    }
+    let baseline = measure_command(runner, before, output, metrics, command)
+    let current = measure_command(runner, after, output, metrics, command)
+    guard current.sha256 == baseline.sha256 else {
+      abort("Audit output changed")
+    }
+    for bundle in [before, after] {
+      let sample = measure_command(
+        runner,
+        bundle,
+        output,
+        metrics,
+        strict,
+        exit_code=2,
+      )
+      guard sample.sha256 == baseline.sha256 else {
+        abort("Strict output changed")
+      }
+    }
+    let (old_stats, new_stats) = compare_command_trials(
+      runner,
+      before,
+      after,
+      output,
+      metrics,
+      baseline.sha256,
+      command,
+    )
+    let result : Json = {
+      "format": Json::string(if as_json { "json" } else { "text" }),
+      "ruleFiles": Json::number(groups.to_double()),
+      "rules": Json::number((groups * (repeated + 1)).to_double()),
+      "expectedWarnings": Json::number((groups * repeated * 2).to_double()),
+      "bytes": Json::number(file_size(output).to_double()),
+      "sha256": Json::string(baseline.sha256),
+      "before": old_stats,
+      "after": new_stats,
+    }
+    println(result.stringify())
+  }
+}

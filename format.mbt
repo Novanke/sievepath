@@ -290,8 +290,30 @@ fn collect_report_chunks(chunks : Iter[String]) -> String {
 }
 
 ///|
-/// 将静态审计报告序列化为确定性 JSON 字符串。
-pub fn AuditReport::to_json_string(self : AuditReport) -> String {
+fn audit_finding_json(f : AuditFinding) -> String {
+  let buf = StringBuilder()
+  buf.write_string("{\"severity\":")
+  write_json_string(buf, severity_label(f.severity))
+  buf.write_string(",\"kind\":")
+  write_json_string(buf, audit_kind_label(f.kind))
+  buf.write_string(",\"source\":")
+  write_rule_source_json(buf, f.source)
+  buf.write_string(",\"related_source\":")
+  match f.related_source {
+    None => buf.write_string("null")
+    Some(rel) => write_rule_source_json(buf, rel)
+  }
+  buf.write_string(",\"message\":")
+  write_json_string(buf, f.message)
+  buf.write_string(",\"suggestion\":")
+  write_json_string(buf, f.suggestion)
+  buf.write_char('}')
+  buf.to_string()
+}
+
+///|
+/// 按诊断顺序生成 JSON 片段。拼接结果与 to_json_string() 一致，不含 CLI 末尾换行。
+pub fn AuditReport::json_chunks(self : AuditReport) -> Iter[String] {
   let buf = StringBuilder()
   buf.write_string("{\"rule_count\":")
   buf.write_string(self.rule_count.to_string())
@@ -302,30 +324,18 @@ pub fn AuditReport::to_json_string(self : AuditReport) -> String {
   buf.write_string(",\"info_count\":")
   buf.write_string(self.info_count.to_string())
   buf.write_string(",\"findings\":[")
-  for i = 0; i < self.findings.length(); i = i + 1 {
-    if i > 0 {
-      buf.write_char(',')
-    }
-    let f = self.findings[i]
-    buf.write_string("{\"severity\":")
-    write_json_string(buf, severity_label(f.severity))
-    buf.write_string(",\"kind\":")
-    write_json_string(buf, audit_kind_label(f.kind))
-    buf.write_string(",\"source\":")
-    write_rule_source_json(buf, f.source)
-    buf.write_string(",\"related_source\":")
-    match f.related_source {
-      None => buf.write_string("null")
-      Some(rel) => write_rule_source_json(buf, rel)
-    }
-    buf.write_string(",\"message\":")
-    write_json_string(buf, f.message)
-    buf.write_string(",\"suggestion\":")
-    write_json_string(buf, f.suggestion)
-    buf.write_char('}')
-  }
-  buf.write_string("]}")
-  buf.to_string()
+  let records = self.findings.iter().map(audit_finding_json).intersperse(",")
+  pack_report_chunks(
+    Iter::singleton(buf.to_string())
+    .concat(records)
+    .concat(Iter::singleton("]}")),
+  )
+}
+
+///|
+/// 将静态审计报告序列化为确定性 JSON 字符串。
+pub fn AuditReport::to_json_string(self : AuditReport) -> String {
+  collect_report_chunks(self.json_chunks())
 }
 
 ///|
@@ -451,8 +461,31 @@ pub fn ExplainDetail::to_text(self : ExplainDetail) -> String {
 }
 
 ///|
-/// 将静态审计报告格式化为人类可读文本。
-pub fn AuditReport::to_text(self : AuditReport) -> String {
+fn audit_finding_text(f : AuditFinding) -> String {
+  let buf = StringBuilder()
+  buf.write_string("\n[")
+  buf.write_string(severity_label(f.severity))
+  buf.write_string("][")
+  buf.write_string(audit_kind_label(f.kind))
+  buf.write_string("] ")
+  buf.write_string(format_source_loc(f.source))
+  buf.write_string(" -> ")
+  buf.write_string(f.message)
+  match f.related_source {
+    None => ()
+    Some(rel) => {
+      buf.write_string("\n  related: ")
+      buf.write_string(format_source_loc(rel))
+    }
+  }
+  buf.write_string("\n  hint: ")
+  buf.write_string(f.suggestion)
+  buf.to_string()
+}
+
+///|
+/// 按诊断顺序生成人类可读的文本片段。拼接结果与 to_text() 一致，不含 CLI 末尾换行。
+pub fn AuditReport::text_chunks(self : AuditReport) -> Iter[String] {
   let buf = StringBuilder()
   buf.write_string("Audited ")
   buf.write_string(self.rule_count.to_string())
@@ -463,26 +496,17 @@ pub fn AuditReport::to_text(self : AuditReport) -> String {
   buf.write_string(" warning(s), ")
   buf.write_string(self.info_count.to_string())
   buf.write_string(" info")
-  for f in self.findings {
-    buf.write_string("\n[")
-    buf.write_string(severity_label(f.severity))
-    buf.write_string("][")
-    buf.write_string(audit_kind_label(f.kind))
-    buf.write_string("] ")
-    buf.write_string(format_source_loc(f.source))
-    buf.write_string(" -> ")
-    buf.write_string(f.message)
-    match f.related_source {
-      None => ()
-      Some(rel) => {
-        buf.write_string("\n  related: ")
-        buf.write_string(format_source_loc(rel))
-      }
-    }
-    buf.write_string("\n  hint: ")
-    buf.write_string(f.suggestion)
-  }
-  buf.to_string()
+  pack_report_chunks(
+    Iter::singleton(buf.to_string()).concat(
+      self.findings.iter().map(audit_finding_text),
+    ),
+  )
+}
+
+///|
+/// 将静态审计报告格式化为人类可读文本。
+pub fn AuditReport::to_text(self : AuditReport) -> String {
+  collect_report_chunks(self.text_chunks())
 }
 
 ///|

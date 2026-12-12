@@ -232,6 +232,31 @@ try {
   const auditGoodJson = JSON.parse(auditGood.stdout);
   assert.equal(auditGoodJson.findings.length, 0);
 
+  // Cross several output chunks with warnings only. Strict changes the status alone.
+  writeFile("audit-many/.gitignore", 'logs/📁-"快照".log\n'.repeat(768));
+  const warningDir = path.join(tmpRoot, "audit-many");
+  for (const flags of [[], ["--json"]]) {
+    const args = ["audit", warningDir, ...flags];
+    const normal = runCli(args);
+    const strict = runCli([...args, "--strict"]);
+    assert.equal(normal.status, 0, normal.stderr);
+    assert.equal(strict.status, 2, strict.stderr);
+    assert.equal(strict.stdout, normal.stdout);
+    assert.ok(Buffer.byteLength(normal.stdout) > 128 * 1024);
+    assert.ok(normal.stdout.endsWith("\n") && !normal.stdout.endsWith("\n\n"));
+    if (flags.length) {
+      const report = JSON.parse(normal.stdout);
+      assert.equal(report.warning_count, 767);
+      assert.equal(report.findings.length, 767);
+      assert.ok(report.findings.every((f, i) =>
+        f.kind === "duplicate_rule" && f.source.line === i + 2 &&
+        f.related_source.line === i + 1 && f.source.raw_line === 'logs/📁-"快照".log'));
+    } else {
+      assert.equal(normal.stdout.split("\n[warning][duplicate_rule]").length, 768);
+      assert.ok(normal.stdout.includes(".gitignore:768 ("));
+    }
+  }
+
   // 6. diff 子命令（量化修改规则前后对真实目录的影响）
   const beforeFile = writeFile("rules/before.gitignore", "dist/\n*.log\n");
   const afterFile = writeFile("rules/after.gitignore", "dist/**\n!dist/keep.wasm\n*.log\n*.gen.ts\n");
@@ -337,7 +362,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (19 end-to-end scenarios).");
+  console.log("CLI verification passed (20 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

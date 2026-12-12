@@ -4,11 +4,17 @@ type ReportSpool
 
 ///|
 /// Node owns the temporary files, byte buffers, and stdout lifecycle.
-extern "js" fn with_report_spool(
+fn with_report_spool(command : String, run : (ReportSpool) -> Int32) -> Int32 {
+  host_with_report_spool(command, run, host_write_chunks)
+}
+
+///|
+extern "js" fn host_with_report_spool(
   command : String,
   run : (ReportSpool) -> Int32,
+  write_chunks : (() -> String, Bool, () -> Unit, (String) -> Unit) -> Unit,
 ) -> Int32 =
-  #| (command, run) => {
+  #| (command, run, writeChunks) => {
   #|   const fs = require("node:fs");
   #|   const path = require("node:path");
   #|   const os = require("node:os");
@@ -137,35 +143,7 @@ extern "js" fn with_report_spool(
   #|       },
   #|       publish: (next, newline) => {
   #|         for (const group of output) group.seal();
-  #|         const out = process.stdout;
-  #|         let failed = false;
-  #|         function fail(error) {
-  #|           if (failed) return;
-  #|           failed = true;
-  #|           out.removeListener("drain", pump);
-  #|           failSpool(error);
-  #|         }
-  #|         function pump() {
-  #|           if (failed) return;
-  #|           try {
-  #|             for (;;) {
-  #|               const chunk = next();
-  #|               if (!chunk) {
-  #|                 cleanup();
-  #|                 if (newline) out.write("\n");
-  #|                 return;
-  #|               }
-  #|               if (!out.write(chunk)) {
-  #|                 out.once("drain", pump);
-  #|                 return;
-  #|               }
-  #|             }
-  #|           } catch (error) {
-  #|             fail(error);
-  #|           }
-  #|         }
-  #|         out.once("error", fail);
-  #|         pump();
+  #|         writeChunks(next, newline, cleanup, failSpool);
   #|       },
   #|     });
   #|     if (!started) cleanup();

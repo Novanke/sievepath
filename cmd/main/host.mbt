@@ -9,6 +9,48 @@ extern "js" fn host_set_exit_code(code : Int32) -> Unit =
   #| (code) => { process.exitCode = code; }
 
 ///|
+/// stdout 背压解除后才请求下一块。延迟首次写出，让 CLI 先设置业务退出码。
+extern "js" fn host_write_chunks(
+  next : () -> String,
+  newline : Bool,
+  finish : () -> Unit,
+  on_error : (String) -> Unit,
+) -> Unit =
+  #| (next, newline, finish, onError) => {
+  #|   const out = process.stdout;
+  #|   let failed = false;
+  #|   function fail(error) {
+  #|     if (failed) return;
+  #|     failed = true;
+  #|     out.removeListener("drain", pump);
+  #|     onError(error.message || String(error));
+  #|   }
+  #|   function pump() {
+  #|     if (failed) return;
+  #|     try {
+  #|       // Let pending write callbacks run even for sinks that never signal drain.
+  #|       for (let count = 0; count < 8; count++) {
+  #|         const chunk = next();
+  #|         if (!chunk) {
+  #|           finish();
+  #|           if (newline) out.write("\n");
+  #|           return;
+  #|         }
+  #|         if (!out.write(chunk)) {
+  #|           out.once("drain", pump);
+  #|           return;
+  #|         }
+  #|       }
+  #|       setImmediate(pump);
+  #|     } catch (error) {
+  #|       fail(error);
+  #|     }
+  #|   }
+  #|   out.once("error", fail);
+  #|   setImmediate(pump);
+  #| }
+
+///|
 /// 向标准错误流输出诊断信息。
 extern "js" fn host_write_stderr(msg : String) -> Unit =
   #| (msg) => { process.stderr.write(msg + "\n"); }

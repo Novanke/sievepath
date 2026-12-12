@@ -71,6 +71,8 @@ pub struct AuditReport {
   findings : Array[AuditFinding]
 }
 pub fn AuditReport::has_errors(Self) -> Bool
+pub fn AuditReport::json_chunks(Self) -> Iter[String]
+pub fn AuditReport::text_chunks(Self) -> Iter[String]
 pub fn AuditReport::to_json_string(Self) -> String
 pub fn AuditReport::to_text(Self) -> String
 
