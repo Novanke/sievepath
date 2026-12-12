@@ -174,7 +174,8 @@ fn run_filter(args : Array[String]) -> Int32 {
 
   let report = rules.filter_entries(scanned.entries)
   if as_json {
-    println(report.to_json_string())
+    let chunks = report.json_chunks()
+    host_write_json(() => chunks.next().unwrap_or(""))
   } else {
     let list = if show_ignored { report.ignored } else { report.included }
     for item in list {

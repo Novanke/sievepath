@@ -14,6 +14,41 @@ extern "js" fn host_write_stderr(msg : String) -> Unit =
   #| (msg) => { process.stderr.write(msg + "\n"); }
 
 ///|
+/// Write one chunk at a time and let stdout drain before requesting more.
+extern "js" fn host_write_json(next_chunk : () -> String) -> Unit =
+  #| (next) => {
+  #|   const out = process.stdout;
+  #|   let failed = false;
+  #|   function fail(error) {
+  #|     if (failed) return;
+  #|     failed = true;
+  #|     out.removeListener("drain", pump);
+  #|     process.exitCode = 1;
+  #|     process.stderr.write("failed to write filter JSON: " + error.message + "\n");
+  #|   }
+  #|   function pump() {
+  #|     if (failed) return;
+  #|     try {
+  #|       for (;;) {
+  #|         const chunk = next();
+  #|         if (chunk === "") {
+  #|           out.write("\n");
+  #|           return;
+  #|         }
+  #|         if (!out.write(chunk)) {
+  #|           out.once("drain", pump);
+  #|           return;
+  #|         }
+  #|       }
+  #|     } catch (error) {
+  #|       fail(error);
+  #|     }
+  #|   }
+  #|   out.once("error", fail);
+  #|   pump();
+  #| }
+
+///|
 /// 读取 UTF-8 文本文件；返回前缀 `OK:` 或 `ERR:` 以便纯 MoonBit 层安全处理。
 extern "js" fn host_read_file(path : String) -> String =
   #| (p) => {

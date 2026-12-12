@@ -180,42 +180,65 @@ pub fn ExplainDetail::to_json_string(self : ExplainDetail) -> String {
 }
 
 ///|
+/// 按需生成批量过滤报告的 JSON 片段。依次拼接片段即为完整输出，
+/// 不含 CLI 追加的换行。每个块在完整条目之间切分。
+pub fn FilterReport::json_chunks(self : FilterReport) -> Iter[String] {
+  let header = StringBuilder()
+  header.write_string("{\"included_count\":")
+  header.write_string(self.included.length().to_string())
+  header.write_string(",\"ignored_count\":")
+  header.write_string(self.ignored.length().to_string())
+  header.write_string(",\"invalid_count\":")
+  header.write_string(self.invalid_paths.length().to_string())
+  header.write_string(",\"included\":[")
+  let included = self.included.iter().map(d => d.to_json_string())
+  let ignored = self.ignored.iter().map(d => d.to_json_string())
+  let invalid = self.invalid_paths
+    .iter()
+    .map(entry => {
+      let buf = StringBuilder()
+      let (raw, err) = entry
+      buf.write_string("{\"raw\":")
+      write_json_string(buf, raw)
+      buf.write_string(",\"error\":")
+      write_json_string(buf, err.message())
+      buf.write_char('}')
+      buf.to_string()
+    })
+  let fragments = Iter::singleton(header.to_string())
+    .concat(included.intersperse(","))
+    .concat(Iter::singleton("],\"ignored\":["))
+    .concat(ignored.intersperse(","))
+    .concat(Iter::singleton("],\"invalid_paths\":["))
+    .concat(invalid.intersperse(","))
+    .concat(Iter::singleton("]}"))
+  Iter(() => {
+    let buf = StringBuilder()
+    let mut size = 0
+    while size < 64 * 1024 {
+      match fragments.next() {
+        None => break
+        Some(fragment) => {
+          size = size + fragment.length()
+          buf.write_string(fragment)
+        }
+      }
+    }
+    if size == 0 {
+      None
+    } else {
+      Some(buf.to_string())
+    }
+  })
+}
+
+///|
 /// 将批量过滤报告序列化为确定性 JSON 字符串。
 pub fn FilterReport::to_json_string(self : FilterReport) -> String {
   let buf = StringBuilder()
-  buf.write_string("{\"included_count\":")
-  buf.write_string(self.included.length().to_string())
-  buf.write_string(",\"ignored_count\":")
-  buf.write_string(self.ignored.length().to_string())
-  buf.write_string(",\"invalid_count\":")
-  buf.write_string(self.invalid_paths.length().to_string())
-  buf.write_string(",\"included\":[")
-  for i = 0; i < self.included.length(); i = i + 1 {
-    if i > 0 {
-      buf.write_char(',')
-    }
-    write_decision_json(buf, self.included[i])
+  for chunk in self.json_chunks() {
+    buf.write_string(chunk)
   }
-  buf.write_string("],\"ignored\":[")
-  for i = 0; i < self.ignored.length(); i = i + 1 {
-    if i > 0 {
-      buf.write_char(',')
-    }
-    write_decision_json(buf, self.ignored[i])
-  }
-  buf.write_string("],\"invalid_paths\":[")
-  for i = 0; i < self.invalid_paths.length(); i = i + 1 {
-    if i > 0 {
-      buf.write_char(',')
-    }
-    let (raw, err) = self.invalid_paths[i]
-    buf.write_string("{\"raw\":")
-    write_json_string(buf, raw)
-    buf.write_string(",\"error\":")
-    write_json_string(buf, err.message())
-    buf.write_char('}')
-  }
-  buf.write_string("]}")
   buf.to_string()
 }
 

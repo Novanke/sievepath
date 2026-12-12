@@ -26,7 +26,7 @@
 在你的 MoonBit 项目根目录添加 `mooncakes.io` 依赖：
 
 ```sh
-moon add Novanke/sievepath@0.1.7
+moon add Novanke/sievepath@0.1.8
 ```
 
 在需要使用的包的 `moon.pkg` 中导入：
@@ -169,6 +169,8 @@ node scripts/verify_gitignore.mjs
 ```
 
 批量筛选在同一批次内复用父目录的剪枝判定。可用两个版本的 JS 构建产物运行 `node scripts/benchmark_filter.mjs <before.js> <after.js>`，在真实临时目录中同时验证输出一致性并测量耗时和峰值内存。 [实测记录](docs/architecture.md#5-批量筛选实测)
+
+`filter --json` 按片段写出同一 JSON 文档，支持标准输出慢速管道。MoonBit 调用方可通过 `FilterReport::json_chunks()` 按需读取片段，通过 `to_json_string()` 获取完整字符串。 [分块输出实测](docs/architecture.md#6-json-分块输出实测)
 
 ---
 

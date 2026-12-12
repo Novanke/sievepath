@@ -122,6 +122,7 @@ pub struct FilterReport {
   ignored : Array[PathDecision]
   invalid_paths : Array[(String, PathError)]
 }
+pub fn FilterReport::json_chunks(Self) -> Iter[String]
 pub fn FilterReport::to_json_string(Self) -> String
 
 #derive(Eq, @debug.Debug)

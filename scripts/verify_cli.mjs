@@ -143,7 +143,21 @@ try {
     assert.deepEqual(report.newly_included.map((entry) => entry.path), ["name/part.txt"]);
   }
 
-  console.log("CLI verification passed (8 end-to-end scenarios).");
+  writeFile("large/.gitignore", "dist/\n");
+  for (let i = 0; i < 512; i++) {
+    writeFile("large/dist/part-" + String(i).padStart(4, "0") + ".zip", "fixture\n");
+  }
+  const streamed = runCli(["filter", path.join(tmpRoot, "large"), "--json"]);
+  assert.equal(streamed.status, 0, streamed.stderr);
+  assert.ok(Buffer.byteLength(streamed.stdout) > 128 * 1024);
+  assert.ok(streamed.stdout.endsWith("]}\n"));
+  const streamedReport = JSON.parse(streamed.stdout);
+  assert.equal(streamedReport.ignored_count, 513);
+  assert.equal(streamedReport.ignored.at(-1).path, "dist/part-0511.zip");
+  assert.equal(streamedReport.ignored.at(-1).trace[0].matched_target, "dist");
+  assert.equal(streamedReport.invalid_count, 0);
+
+  console.log("CLI verification passed (9 end-to-end scenarios).");
 } finally {
   fs.rmSync(tmpRoot, { recursive: true, force: true });
 }

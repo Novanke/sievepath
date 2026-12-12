@@ -54,6 +54,35 @@ test "JSON and text formatters escape special characters and include structured 
 }
 
 ///|
+test "filter JSON chunks preserve entry ordering, escapes, and the invalid section" {
+  let rules = @sievepath.RuleSet::from_gitignore("dist/\n*.tmp\n").unwrap()
+  let paths = ["../bad", "keep/🦊\t\"quote\".txt"]
+  for i = 0; i < 300; i = i + 1 {
+    paths.push("dist/part-\{i}.tmp")
+    paths.push("src/part-\{i}.txt")
+  }
+  let report = rules.filter_paths(paths)
+  let joined = StringBuilder()
+  let mut chunks = 0
+  for chunk in report.json_chunks() {
+    assert_false(chunk.is_empty())
+    joined.write_string(chunk)
+    chunks += 1
+  }
+  assert_true(chunks > 1)
+  let json = joined.to_string()
+  assert_eq(json, report.to_json_string())
+  assert_true(json.contains("🦊\\t\\\"quote\\\""))
+  assert_true(json.contains("\"raw\":\"../bad\""))
+  assert_true(
+    json.has_prefix(
+      "{\"included_count\":301,\"ignored_count\":300,\"invalid_count\":1,",
+    ),
+  )
+  assert_true(json.has_suffix("]}"))
+}
+
+///|
 test "diff applies each rule set's path separators and retains tracing" {
   let normal = @sievepath.RuleSet::from_gitignore("box/item.txt\n").unwrap()
   let posix = @sievepath.RuleSet::from_gitignore(
