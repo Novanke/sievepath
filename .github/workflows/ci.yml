@@ -25,7 +25,15 @@ jobs:
         shell: bash
         run: |
           if [ "$RUNNER_OS" = "Windows" ]; then
-            pwsh -NoProfile -Command 'irm https://cli.moonbitlang.com/install/powershell.ps1 | iex'
+            for attempt in 1 2 3; do
+              if pwsh -NoProfile -NonInteractive -Command '$ErrorActionPreference = "Stop"; irm https://cli.moonbitlang.com/install/powershell.ps1 | iex'; then
+                break
+              fi
+              if [ "$attempt" -eq 3 ]; then
+                exit 1
+              fi
+              sleep "$((attempt * 3))"
+            done
             echo "$USERPROFILE/.moon/bin" >> "$GITHUB_PATH"
           else
             curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
