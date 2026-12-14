@@ -19,6 +19,24 @@ const distFiles = [
 
 const cases = [
   {
+    name: "whole multi-star segments span zero, one or many directories",
+    rules: { ".gitignore": "a/***/y\n****/drop.txt\n!a/i/*****/y\n" },
+    files: ["a/y", "a/i/y", "a/i/j/y", "b/y", "drop.txt", "b/drop.txt", "a/i/drop.txt"],
+    kept: ["a/i/y", "a/i/j/y", "b/y"],
+  },
+  {
+    name: "a trailing multi-star excludes contents but not the parent",
+    rules: { ".gitignore": "dist/****\n!dist/keep.wasm\n" },
+    files: distFiles,
+    kept: ["dist/keep.wasm", "keep.wasm"],
+  },
+  {
+    name: "escaped separator requires depth and embedded stars stay local",
+    rules: { "pkg/.gitignore": "a/***\\/y\nb/i***/z\n" },
+    files: ["pkg/a/y", "pkg/a/i/y", "pkg/a/i/j/y", "pkg/b/item/z", "pkg/b/i/j/z", "a/i/y"],
+    kept: ["pkg/a/y", "pkg/b/i/j/z", "a/i/y"],
+  },
+  {
     name: "ignore contents and keep a direct child",
     rules: { ".gitignore": "dist/**\n!dist/keep.wasm\n" },
     files: distFiles,

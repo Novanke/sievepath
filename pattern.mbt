@@ -500,6 +500,24 @@ fn rule_line_has_id(raw_line : StringView, gitignore~ : Bool) -> Bool {
 }
 
 ///|
+fn is_globstar_segment(
+  chars : Array[Char],
+  start : Int32,
+  end : Int32,
+  gitignore~ : Bool,
+) -> Bool {
+  if end - start < 2 || (!gitignore && end - start != 2) {
+    return false
+  }
+  for i in start..<end {
+    if chars[i] != '*' {
+      return false
+    }
+  }
+  true
+}
+
+///|
 fn scan_rule_line(
   raw_line : StringView,
   output : PatternOutput?,
@@ -624,8 +642,12 @@ fn scan_rule_line(
 
   for range in raw_ranges {
     let (s, e) = range
-    // 严格判断是否为未转义的 `**`
-    if e - s == 2 && chars[s] == '*' && chars[s + 1] == '*' {
+    if is_globstar_segment(chars, s, e, gitignore~) {
+      // Git's zero-directory shortcut requires a literal slash after the stars.
+      // With an escaped separator, consume one segment before allowing more.
+      if gitignore && e < end && chars[e] == '\\' && output is Some(pattern) {
+        pattern.segments.push(Segment([AnySeq]))
+      }
       if output is Some(pattern) && pattern.segments.last() != Some(GlobStar) {
         pattern.segments.push(GlobStar)
       }

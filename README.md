@@ -23,12 +23,12 @@
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.22`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.23`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.22
+moon add Novanke/sievepath@0.1.23
 mkdir app
 ```
 
@@ -83,7 +83,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.22 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.23 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -154,7 +154,9 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --scope filter
 
 默认模式以 [Git 2.54.0 的 gitignore 手册](https://git-scm.com/docs/gitignore/2.54.0) 为语义基准，面向工作目录树内的普通文件与目录。在规范化相对路径上，目标是使目录级 `.gitignore` 的作用域、顺序覆盖、否定规则、目录专用规则、父目录剪枝及独立 `**` 路径段的判定与 Git 一致。
 
-验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。Windows 验证 14 个真实目录场景、74 条路径，Ubuntu 另验证含字面制表符和反斜杠的文件名及规则作用域，合计 16 个场景、86 条路径。CI 日志记录运行器的 Git 版本。
+在默认 Git 模式中，独立路径段内连续两个或更多未转义星号均可跨目录。例如 `a/***/y` 匹配 `a/y`、`a/i/y` 和 `a/i/j/y`。若其后的分隔符写成 `\/`，则至少需要一层目录。`i***` 仍只匹配单个路径段。通用 `glob_match` 和 `--flat` 仍只将独立的 `**` 视为跨目录通配符。
+
+验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。Windows 验证 17 个真实目录场景、92 条路径，Ubuntu 另验证含字面制表符和反斜杠的文件名及规则作用域，合计 19 个场景、104 条路径。CI 日志记录运行器的 Git 版本。
 
 默认忽略模式对有效 UTF-8 路径按字节匹配 `?` 和括号表达式。比如 `?.log` 匹配 `a.log`，而 `é.log` 与 `测.log` 分别需要两个和三个问号。通用 `glob_match(...)` 与 `--flat` 仍按 Unicode 标量匹配。
 

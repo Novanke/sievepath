@@ -294,3 +294,44 @@ test "batch pruning agrees with individual decisions and owns each trace" {
     assert_eq(rules.filter_entries(entries).ignored, ignored)
   }
 }
+
+///|
+test "Git whole star runs span directories without changing flat or generic matching" {
+  let paths = ["a/y", "a/i/y", "a/i/j/y"]
+  let baseline = @sievepath.RuleSet::from_gitignore("a/**/y").unwrap()
+  for stars in ["***", "****", "***************"] {
+    let pattern = "a/" + stars + "/y"
+    let rules = @sievepath.RuleSet::from_gitignore(pattern).unwrap()
+    let flat = @sievepath.RuleSet::from_gitignore(
+      pattern,
+      options=@sievepath.EvalOptions::new(prune_ignored_dirs=false),
+    ).unwrap()
+    for i, path in paths {
+      assert_eq(rules.is_ignored(path), Ok(true))
+      assert_eq(flat.is_ignored(path), Ok(i == 1))
+      assert_eq(@sievepath.glob_match(pattern, path), Ok(i == 1))
+      let detail = rules.explain_detailed(path).unwrap()
+      assert_eq(detail.decision.effective_rule().unwrap().raw_line, pattern)
+    }
+    assert_false(
+      @sievepath.compare_rulesets_paths(baseline, rules, paths).has_changes(),
+    )
+  }
+}
+
+///|
+test "Git star runs respect escaped stars, mixed segments and escaped separators" {
+  let literal = @sievepath.RuleSet::from_gitignore("a/\\***/y").unwrap()
+  assert_eq(literal.is_ignored("a/*x/y"), Ok(true))
+  assert_eq(literal.is_ignored("a/x/y"), Ok(false))
+  assert_eq(literal.is_ignored("a/*x/i/y"), Ok(false))
+  let mixed = @sievepath.RuleSet::from_gitignore("a/i***/y").unwrap()
+  assert_eq(mixed.is_ignored("a/item/y"), Ok(true))
+  assert_eq(mixed.is_ignored("a/item/j/y"), Ok(false))
+  for pattern in ["a/**\\/y", "a/***\\/y"] {
+    let rules = @sievepath.RuleSet::from_gitignore(pattern).unwrap()
+    assert_eq(rules.is_ignored("a/y"), Ok(false))
+    assert_eq(rules.is_ignored("a/i/y"), Ok(true))
+    assert_eq(rules.is_ignored("a/i/j/y"), Ok(true))
+  }
+}
