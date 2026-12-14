@@ -110,6 +110,49 @@ fn AuditIndex::index_scope_coverage(
 }
 
 ///|
+/// Rendered patterns lose escapes inside classes. Supplement the existing
+/// text key with atom boundaries and class item types, without changing JSON.
+/// Keep mixed range endpoints exact: folding [A-z] to [a-z] loses punctuation.
+fn audit_class_shape(rule : CompiledRule) -> String {
+  if !rule.normalized_pattern.contains("[") {
+    return ""
+  }
+  let shape = StringBuilder()
+  for segment in rule.git_byte_segments.unwrap_or(rule.segments) {
+    shape.write_char('/')
+    match segment {
+      GlobStar => shape.write_char('G')
+      Segment(atoms) =>
+        for atom in atoms {
+          match atom {
+            Literal(_) => shape.write_char('L')
+            AnyChar => shape.write_char('?')
+            AnySeq => shape.write_char('*')
+            CharClass(negated, items) => {
+              shape.write_char(if negated { '!' } else { '[' })
+              for item in items {
+                match item {
+                  Single(_) => shape.write_char('S')
+                  Range(lo, hi) =>
+                    if (lo >= 'A' && hi <= 'Z') || (lo >= 'a' && hi <= 'z') {
+                      shape.write_char('R')
+                    } else {
+                      shape.write_char('M')
+                      shape.write_char(lo)
+                      shape.write_char(hi)
+                    }
+                }
+              }
+              shape.write_char(']')
+            }
+          }
+        }
+    }
+  }
+  shape.to_string()
+}
+
+///|
 priv struct AuditCandidates {
   nearest : Int32
   distinct : Int32
@@ -125,7 +168,9 @@ fn AuditCandidates::excluding_duplicate(
     let later = rules[self.nearest]
     if later.action == rule.action &&
       later.dir_only == rule.dir_only &&
-      later.normalized_pattern == rule.normalized_pattern {
+      later.normalized_pattern == rule.normalized_pattern &&
+      later.segments == rule.segments &&
+      later.git_byte_segments == rule.git_byte_segments {
       return self.distinct
     }
   }
@@ -182,22 +227,23 @@ fn AuditIndex::index_scope_patterns(
 ) -> Unit {
   let empty : AuditCandidates = { nearest: -1, distinct: -1, }
   let absent : AuditSuccessors = { any: empty, non_directory: empty, }
-  let next_exact : Map[(String, Bool), Int32] = Map([])
-  let next_pattern : Map[String, AuditSuccessors] = Map([])
+  let next_exact : Map[(String, Bool, String), Int32] = Map([])
+  let next_pattern : Map[(String, String), AuditSuccessors] = Map([])
   let mut universal = absent
   for offset = scope_rules.length() - 1; offset >= 0; offset = offset - 1 {
     let i = scope_rules[offset]
     let rule = rules[i]
     // Reverse order assigns the immediate predecessor of each exact pattern.
-    let exact = (rule.normalized_pattern, rule.dir_only)
+    let shape = audit_class_shape(rule)
+    let exact = (rule.normalized_pattern, rule.dir_only, shape)
     if next_exact.get(exact) is Some(later) &&
       rules[later].action == rule.action {
       self.duplicates[later] = i
     }
     next_exact[exact] = i
-    let key = audit_match_key(
-      pattern_body_without_dir_flag(rule),
-      case_sensitive,
+    let key = (
+      audit_match_key(pattern_body_without_dir_flag(rule), case_sensitive),
+      shape,
     )
     let same_body = next_pattern.get(key).unwrap_or(absent)
     // Exact duplicates are reported on the later rule. Skip them when

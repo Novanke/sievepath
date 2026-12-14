@@ -314,3 +314,50 @@ test "indexed scoped rules preserve Unicode, escapes, case handling and director
     )
   }
 }
+
+///|
+test "audit distinguishes literal hyphens, ranges and their negations" {
+  for flat in [true, false] {
+    let options = @sievepath.EvalOptions::new(prune_ignored_dirs=!flat)
+    for
+      text in [
+        "[a\\-z].b\n[a-z].b", "[a-z].b\n[a\\-z].b", "[a\\-z].b\n![a-z].b", "[!a\\-z].b\n[!a-z].b",
+        "[\\!ab].b\n[!ab].b", "src/[a\\-z]/\nsrc/[a-z]/",
+      ] {
+      let rules = @sievepath.RuleSet::from_gitignore(text, options~).unwrap()
+      assert_eq(rules.audit().findings.length(), 0)
+    }
+  }
+  let rules = @sievepath.RuleSet::from_gitignore("[a\\-z].b\n![a-z].b").unwrap()
+  assert_eq(rules.is_ignored("-.b"), Ok(true))
+  assert_eq(rules.is_ignored("b.b"), Ok(false))
+}
+
+///|
+test "interleaved class keys preserve nearest duplicates, shadows and line numbers" {
+  let report = @sievepath.RuleSet::from_gitignore(
+      "[a\\-z].b\n[a-z].b\n[a\\-z].b\n![a-z].b\n",
+    )
+    .unwrap()
+    .audit()
+  assert_eq(
+    report.findings.map(f => {
+      (f.kind, f.source.line, f.related_source.unwrap().line)
+    }),
+    [(@sievepath.ShadowedRule, 2, 4), (@sievepath.DuplicateRule, 3, 1)],
+  )
+}
+
+///|
+test "case folding does not erase punctuation in mixed ASCII ranges" {
+  let options = @sievepath.EvalOptions::new(case_sensitive=false)
+  let rules = @sievepath.RuleSet::from_gitignore("[A-z].b\n![a-z].b", options~).unwrap()
+  assert_eq(rules.is_ignored("_.b"), Ok(true))
+  assert_eq(rules.is_ignored("A.b"), Ok(false))
+  assert_eq(rules.audit().findings.length(), 0)
+  let equivalent = @sievepath.RuleSet::from_gitignore(
+    "[A-Z].b\n![a-z].b",
+    options~,
+  ).unwrap()
+  assert_eq(equivalent.audit().findings[0].kind, @sievepath.ShadowedRule)
+}

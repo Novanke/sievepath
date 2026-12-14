@@ -232,6 +232,18 @@ try {
   const auditGoodJson = JSON.parse(auditGood.stdout);
   assert.equal(auditGoodJson.findings.length, 0);
 
+  const classes = writeFile("rules/classes.ignore", "[a\\-z].b\n[a-z].b\n");
+  const distinct = runCli(["audit", classes, "--strict", "--json"]);
+  assert.equal(distinct.status, 0, distinct.stderr);
+  assert.deepEqual(JSON.parse(distinct.stdout).findings, []);
+  fs.appendFileSync(classes, "[a\\-z].b\n");
+  const repeated = runCli(["audit", classes, "--strict", "--json"]);
+  assert.equal(repeated.status, 2, repeated.stderr);
+  const issues = JSON.parse(repeated.stdout).findings;
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].source.line, 3);
+  assert.equal(issues[0].related_source.line, 1);
+
   // Cross several output chunks with warnings only. Strict changes the status alone.
   writeFile("audit-many/.gitignore", 'logs/📁-"快照".log\n'.repeat(768));
   const warningDir = path.join(tmpRoot, "audit-many");
@@ -376,7 +388,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (21 end-to-end scenarios).");
+  console.log("CLI verification passed (22 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });
