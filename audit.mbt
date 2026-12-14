@@ -117,7 +117,7 @@ fn AuditScopes::first_blocker(
   rules : Array[CompiledRule],
   rule : CompiledRule,
   cache : Map[Int32, RuleSource?],
-) -> (String, RuleSource)? {
+) -> (String, RuleSource, Bool)? {
   let path : Array[String] = []
   let mut parent = 0
   let scope_depth = rule.scope_segments.length()
@@ -132,6 +132,11 @@ fn AuditScopes::first_blocker(
     } else {
       guard literal_segment_text(rule.segments[depth - scope_depth])
         is Some(name) else {
+        if rule.segments[depth - scope_depth] != GlobStar &&
+          self.blocked_children(rules, parent) is Some(source) {
+          path.push("*")
+          return Some((join_segments(path), source, true))
+        }
         break
       }
       name
@@ -147,7 +152,7 @@ fn AuditScopes::first_blocker(
       }
     }
     if blocker is Some(source) {
-      return Some((join_segments(path), source))
+      return Some((join_segments(path), source, false))
     }
     parent = child
   }
@@ -228,20 +233,30 @@ pub fn RuleSet::audit(self : RuleSet) -> AuditReport {
     if self.options.prune_ignored_dirs &&
       rule.action == Include &&
       scopes.first_blocker(self.rules, rule, blockers)
-      is Some((directory, source)) {
+      is Some((directory, source, wildcard)) {
       findings.push({
         severity: Error,
         kind: UnreachableNegation,
         source: rule.source,
         related_source: Some(source),
-        message: "negation rule cannot re-include paths because ancestor directory '" +
-        directory +
-        "' is ignored under directory pruning",
-        suggestion: "ignore contents instead of the directory itself (e.g. '" +
-        directory +
-        "/*') or unignore '" +
-        directory +
-        "/' before this rule",
+        message: if wildcard {
+          "negation rule cannot re-include paths because every directory matching '" +
+          directory +
+          "' is ignored under directory pruning"
+        } else {
+          "negation rule cannot re-include paths because ancestor directory '" +
+          directory +
+          "' is ignored under directory pruning"
+        },
+        suggestion: if wildcard {
+          "reopen the intended child directories before re-including their files"
+        } else {
+          "ignore contents instead of the directory itself (e.g. '" +
+          directory +
+          "/*') or unignore '" +
+          directory +
+          "/' before this rule"
+        },
       })
     }
 

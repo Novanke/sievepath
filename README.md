@@ -23,12 +23,12 @@
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.24`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.25`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.24
+moon add Novanke/sievepath@0.1.25
 mkdir app
 ```
 
@@ -83,7 +83,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.24 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.25 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -158,7 +158,11 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --scope filter
 
 `audit` 比较重复和遮蔽规则时会区分字符类中的字面连字符与范围。例如 `[a\-z].b` 匹配 `-.b`，`[a-z].b` 匹配 `b.b`，两条规则应同时保留。忽略大小写时，`[A-z]` 仍包含下划线等标点。审计只识别可确定的结构关系，不穷举所有等价写法。
 
-验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。Windows 验证 17 个真实目录场景、92 条路径，Ubuntu 另验证含字面制表符和反斜杠的文件名及规则作用域，合计 19 个场景、104 条路径。CI 日志记录运行器的 Git 版本。
+`audit` 也检查反选路径中第一个必须经过的通配符目录。例如 `logs/*/` 后写 `!logs/*/keep.log`，所有直接子目录都被剪枝，审计会报告 `unreachable_negation` 并返回 2。再加一行 `!logs/api/` 后，`logs/api/keep.log` 可重新纳入，其他目录仍可能被阻断。可用 `explain` 核对具体路径。`--flat` 不检查父目录剪枝。
+
+这项检查只在固定前缀下能证明所有直接子目录均被忽略时报告错误。可能放行目录的规则会使检查保守跳过，不对任意通配符之间的包含关系作推断。`**` 可以跨零层目录，不能单凭它认定父目录不可达。
+
+验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。Windows 验证 19 个真实目录场景、98 条路径，Ubuntu 另验证含字面制表符和反斜杠的文件名及规则作用域，合计 21 个场景、110 条路径。CI 日志记录运行器的 Git 版本。
 
 默认忽略模式对有效 UTF-8 路径按字节匹配 `?` 和括号表达式。比如 `?.log` 匹配 `a.log`，而 `é.log` 与 `测.log` 分别需要两个和三个问号。通用 `glob_match(...)` 与 `--flat` 仍按 Unicode 标量匹配。
 

@@ -361,3 +361,74 @@ test "case folding does not erase punctuation in mixed ASCII ranges" {
   ).unwrap()
   assert_eq(equivalent.audit().findings[0].kind, @sievepath.ShadowedRule)
 }
+
+///|
+test "audit proves mandatory child wildcard blockers and preserves sources" {
+  let rules = @sievepath.RuleSet::from_gitignore(
+    "logs/*/\n!logs/*/keep.log\n!logs/api-?/nested/file\n!logs/[ab]/**/keep.log\n",
+  ).unwrap()
+  let report = rules.audit()
+  assert_eq(report.error_count, 3)
+  for i, finding in report.findings {
+    assert_eq(finding.kind, @sievepath.UnreachableNegation)
+    assert_eq(finding.source.line, i + 2)
+    assert_eq(finding.related_source.unwrap().line, 1)
+    assert_true(finding.message.contains("logs/*"))
+  }
+  assert_eq(rules.is_ignored("logs/api/keep.log"), Ok(true))
+}
+
+///|
+test "audit allows partial reopenings, recursion with zero depth and flat mode" {
+  for
+    text in [
+      "logs/*/\n!logs/*/keep\n!logs/api/", "logs/*/\n!logs/api/\n!logs/*/keep", "logs/*/\n!*/api/\n!logs/*/keep",
+      "logs/*/\n!**/api/\n!logs/*/keep", "logs/*/\n!logs/**/keep", "logs/api/\n!logs/*/keep",
+    ] {
+    let rules = @sievepath.RuleSet::from_gitignore(text).unwrap()
+    assert_eq(rules.audit().error_count, 0)
+  }
+  let flat = @sievepath.RuleSet::from_gitignore(
+    "logs/*/\n!logs/*/keep",
+    options=@sievepath.EvalOptions::new(prune_ignored_dirs=false),
+  ).unwrap()
+  assert_eq(flat.audit().error_count, 0)
+  assert_eq(flat.is_ignored("logs/api/keep"), Ok(false))
+}
+
+///|
+test "wildcard blockers use the last covering scope and respect local exceptions" {
+  let opts = @sievepath.EvalOptions::new(case_sensitive=false)
+  let root = @sievepath.RuleFileInput::new(
+    ".gitignore", "", "LOGS/**\n!logs/*/keep\n",
+  )
+  let child_rules = @sievepath.RuleFileInput::new(
+    "logs/.gitignore", "logs", "!api/\n*/\n!*/readme\n",
+  )
+  let rules = @sievepath.RuleSet::from_files([child_rules, root], options=opts).unwrap()
+  let errors = rules.audit().findings.filter(f => {
+    f.kind == @sievepath.UnreachableNegation
+  })
+  assert_eq(errors.length(), 2)
+  for f in errors {
+    assert_eq(f.related_source.unwrap().file, "logs/.gitignore")
+    assert_eq(f.related_source.unwrap().line, 2)
+  }
+  let open = @sievepath.RuleFileInput::new("logs/.gitignore", "logs", "!api/\n")
+  let reopened = @sievepath.RuleSet::from_files([root, open], options=opts).unwrap()
+  assert_eq(reopened.audit().error_count, 0)
+  assert_eq(reopened.is_ignored("logs/api/keep"), Ok(false))
+}
+
+///|
+test "wildcard audit isolates sibling directories and restores later ignores" {
+  let rules = @sievepath.RuleSet::from_gitignore(
+    "a/*/\n!a/x/\na/**\n!a/*/keep\n!b/x/\n!b/*/keep\n",
+  ).unwrap()
+  let errors = rules.audit().findings.filter(f => {
+    f.kind == @sievepath.UnreachableNegation
+  })
+  assert_eq(errors.length(), 1)
+  assert_eq(errors[0].source.line, 4)
+  assert_eq(errors[0].related_source.unwrap().line, 3)
+}

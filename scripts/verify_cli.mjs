@@ -232,6 +232,21 @@ try {
   const auditGoodJson = JSON.parse(auditGood.stdout);
   assert.equal(auditGoodJson.findings.length, 0);
 
+  const wildcardRoot = path.join(tmpRoot, "wildcard");
+  const wildcardFile = writeFile("wildcard/.gitignore", "logs/*/\n!logs/*/keep.log\n");
+  writeFile("wildcard/logs/api/keep.log", "keep");
+  const blocked = runCli(["audit", wildcardRoot, "--json"]);
+  assert.equal(blocked.status, 2, blocked.stderr);
+  const [issue] = JSON.parse(blocked.stdout).findings;
+  assert.equal(issue.kind, "unreachable_negation");
+  assert.equal(issue.source.line, 2);
+  assert.equal(issue.related_source.line, 1);
+  assert.equal(runCli(["audit", wildcardRoot, "--flat", "--strict"]).status, 0);
+  fs.appendFileSync(wildcardFile, "!logs/api/\n");
+  const opened = runCli(["audit", wildcardRoot, "--strict", "--json"]);
+  assert.equal(opened.status, 0, opened.stderr);
+  assert.deepEqual(JSON.parse(opened.stdout).findings, []);
+
   const classes = writeFile("rules/classes.ignore", "[a\\-z].b\n[a-z].b\n");
   const distinct = runCli(["audit", classes, "--strict", "--json"]);
   assert.equal(distinct.status, 0, distinct.stderr);
@@ -388,7 +403,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (22 end-to-end scenarios).");
+  console.log("CLI verification passed (23 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

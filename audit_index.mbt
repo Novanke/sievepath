@@ -26,6 +26,7 @@ priv struct AuditScopes {
   groups : Array[Array[Int32]]
   children : Map[(Int32, String), Int32]
   case_sensitive : Bool
+  mut coverage : ChildCoverage?
   candidates : Map[Int32, DirectoryLookup]
 }
 
@@ -57,6 +58,7 @@ fn AuditScopes::build(
     groups: [[]],
     children: Map([]),
     case_sensitive,
+    coverage: None,
     candidates: Map([]),
   }
   for i, rule in rules {

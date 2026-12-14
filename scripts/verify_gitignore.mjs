@@ -19,6 +19,18 @@ const distFiles = [
 
 const cases = [
   {
+    name: "wildcard parent blocks the file exception",
+    rules: { ".gitignore": "logs/*/\n!logs/*/keep.log\n" },
+    files: ["logs/api/keep.log", "logs/web/keep.log", "logs/keep.log"],
+    kept: ["logs/keep.log"],
+  },
+  {
+    name: "opening one wildcard parent leaves its sibling blocked",
+    rules: { ".gitignore": "logs/*/\n!logs/*/keep.log\n!logs/api/\n" },
+    files: ["logs/api/keep.log", "logs/web/keep.log", "logs/keep.log"],
+    kept: ["logs/api/keep.log", "logs/keep.log"],
+  },
+  {
     name: "whole multi-star segments span zero, one or many directories",
     rules: { ".gitignore": "a/***/y\n****/drop.txt\n!a/i/*****/y\n" },
     files: ["a/y", "a/i/y", "a/i/j/y", "b/y", "drop.txt", "b/drop.txt", "a/i/drop.txt"],
