@@ -32,4 +32,24 @@ fn main {
   for item in report.ignored {
     println("  [-] " + item.path)
   }
+
+  // A watcher supplies the complete current file list after an edit.
+  let cache = @sieve.RuleCache::new()
+  ignore(cache.refresh([root_ignore, web_ignore]).unwrap())
+  let edited = @sieve.RuleFileInput::new(
+    web_ignore.file,
+    web_ignore.scope_dir,
+    "!*.generated.ts\n.env.local\n!debug.log\n",
+  )
+  let stats = cache.refresh([root_ignore, edited]).unwrap()
+  let updated = cache.filter_paths(["debug.log", "packages/web/debug.log"])
+  guard stats.compiled_files == 1 &&
+    stats.reused_files == 1 &&
+    updated.included.length() == 1 &&
+    updated.included[0].path == "packages/web/debug.log" else {
+    abort("unexpected incremental refresh")
+  }
+  println(
+    "refresh: \{stats.compiled_files} compiled, \{stats.reused_files} reused",
+  )
 }

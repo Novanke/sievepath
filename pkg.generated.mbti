@@ -272,6 +272,16 @@ pub(all) enum RuleAction {
   Include
 }
 
+pub struct RuleCache {
+  // private fields
+}
+pub fn RuleCache::audit(Self) -> AuditReport
+pub fn RuleCache::explain_detailed(Self, String, is_dir? : Bool) -> Result[ExplainDetail, PathError]
+pub fn RuleCache::filter_paths(Self, Array[String]) -> FilterReport
+pub fn RuleCache::new(options? : EvalOptions) -> Self
+pub fn RuleCache::refresh(Self, Array[RuleFileInput]) -> Result[RuleRefresh, PathError]
+pub fn RuleCache::snapshot(Self) -> RuleSet
+
 #derive(Eq, @debug.Debug)
 pub struct RuleFileInput {
   file : String
@@ -286,6 +296,15 @@ pub struct RuleFileLocation {
   scope_dir : String
 }
 pub fn RuleFileLocation::new(String, String) -> Self
+
+#derive(Eq, @debug.Debug)
+pub struct RuleRefresh {
+  compiled_files : Int32
+  reused_files : Int32
+  removed_files : Int32
+  rule_count : Int32
+  issue_count : Int32
+}
 
 #derive(Eq, @debug.Debug)
 pub struct RuleSet {

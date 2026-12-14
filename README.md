@@ -23,12 +23,12 @@
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.26`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.27`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.26
+moon add Novanke/sievepath@0.1.27
 mkdir app
 ```
 
@@ -83,7 +83,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.26 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.27 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -104,6 +104,15 @@ moon run examples/impact_sdk --target js --release --deny-warn
 ```
 
 ---
+
+### 增量更新规则（MoonBit SDK）
+
+编辑器或文件监听器可为每个项目创建一个 `RuleCache::new()`，在规则变动后调用 `cache.refresh(files)`。每次传入**完整的当前文件列表**，省略的文件会被移除。上面的 `filter_sdk` 示例修改子目录规则后输出 `refresh: 1 compiled, 1 reused`，根目录的 `debug.log` 仍被忽略，子目录的同名文件重新纳入。
+
+- 缓存按文件标识、规范化作用域及同名同作用域的出现次序复用，内容按完整字符串比较。返回值包含编译、复用、移除的文件数以及有效规则数和解析问题数。移动作用域或改名按移除再添加计算。
+- 更新时仍校验并排序全部作用域，按当前顺序重建规则列表和编号。作用域非法时返回错误并保留旧状态。单行语法错误与全量编译一致，更新成功后通过 `audit()` 查看。
+- 可直接调用 `filter_paths`、`explain_detailed` 和 `audit`。父目录判定只在一次筛选内复用。需要比较前后版本时用 `snapshot()` 获取独立深拷贝，再调用 `compare_rulesets_paths`。
+- 缓存只保留当前版本的输入文本和编译结果，不监视磁盘，也不跨 CLI 进程持久化。更改求值选项需新建缓存。单次处理可继续使用 `RuleSet::from_files`。
 
 ## 离线命令行工具（CLI）
 
@@ -255,6 +264,7 @@ sievepath/
 ├── path.mbt               # 跨平台 POSIX 路径规范化、祖先链与作用域相对化
 ├── pattern.mbt            # Glob / Ignore 词法语法编译器与精确语法错误诊断
 ├── matcher.mbt            # 无回溯灾难（ReDoS-Free）滚动 DP 段/路径匹配器
+├── rule_cache.mbt         # 规则文件增量编译和独立快照
 ├── engine.mbt             # 多层级联作用域求值引擎与父目录剪枝 / 扁平双模式
 ├── explain.mbt            # 决策归因追踪、被阻断否定规则识别与批量过滤
 ├── audit.mbt              # 静态规则审计器（不可达反选、遮蔽、重复、通配、语法）
