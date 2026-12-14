@@ -154,7 +154,7 @@ fn print_usage() -> Unit {
     #|Usage:
     #|  sievepath filter <dir> [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--show-ignored] [--json]
     #|  sievepath explain <dir> <path> [--is-dir] [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--json]
-    #|  sievepath audit <path...> [--ignore-name <name>] [--flat] [--case-insensitive] [--strict] [--json]
+    #|  sievepath audit <path...> [--independent] [--ignore-name <name>] [--flat] [--case-insensitive] [--strict] [--json]
     #|  sievepath diff --before <file> --after <file> --dir <dir> [--scope <relative-dir>] [--flat] [--case-insensitive] [--json]
   println(help)
 }
@@ -312,6 +312,7 @@ fn run_audit(args : Array[String]) -> Int32 {
   let mut ignore_name = ".gitignore"
   let mut flat = false
   let mut case_insensitive = false
+  let mut independent = false
   let mut strict = false
   let mut as_json = false
 
@@ -326,6 +327,9 @@ fn run_audit(args : Array[String]) -> Int32 {
       i = i + 1
     } else if a == "--case-insensitive" {
       case_insensitive = true
+      i = i + 1
+    } else if a == "--independent" {
+      independent = true
       i = i + 1
     } else if a == "--strict" {
       strict = true
@@ -346,47 +350,80 @@ fn run_audit(args : Array[String]) -> Int32 {
     return 1
   }
 
+  let options = cli_eval_options(flat, case_insensitive)
+  let (chunks, failed) = if independent {
+    let projects = []
+    for target in targets {
+      match audit_targets([target], ignore_name, options) {
+        Err(error) => {
+          host_write_stderr(target + ": " + error)
+          return 1
+        }
+        Ok(report) => projects.push((target, report))
+      }
+    }
+    let batch = @sieve.AuditBatch::new(projects)
+    (
+      if as_json {
+        batch.json_chunks()
+      } else {
+        batch.text_chunks()
+      },
+      batch.failed(strict~),
+    )
+  } else {
+    let report = match audit_targets(targets, ignore_name, options) {
+      Ok(report) => report
+      Err(error) => {
+        host_write_stderr(error)
+        return 1
+      }
+    }
+    (
+      if as_json {
+        report.json_chunks()
+      } else {
+        report.text_chunks()
+      },
+      report.has_errors() || (strict && report.warning_count > 0),
+    )
+  }
+  host_write_chunks(() => chunks.next().unwrap_or(""), true, () => (), error => {
+    host_set_exit_code(1)
+    host_write_stderr("audit: " + error)
+  })
+  if failed {
+    2
+  } else {
+    0
+  }
+}
+
+///|
+fn audit_targets(
+  targets : Array[String],
+  ignore_name : String,
+  options : @sieve.EvalOptions,
+) -> Result[@sieve.AuditReport, String] {
   let rule_files : Array[@sieve.RuleFileInput] = []
   for target in targets {
     if host_is_dir(target) {
       match scan_directory_rule_files(target, ignore_name) {
-        Err(e) => {
-          host_write_stderr(e)
-          return 1
-        }
+        Err(e) => return Err(e)
         Ok(files) => rule_files.append(files)
       }
     } else {
       match read_text_file(target) {
-        Err(e) => {
-          host_write_stderr("failed to read '" + target + "': " + e)
-          return 1
-        }
+        Err(e) => return Err("failed to read '" + target + "': " + e)
         Ok(content) =>
           rule_files.push(@sieve.RuleFileInput::new(target, "", content))
       }
     }
   }
 
-  let options = cli_eval_options(flat, case_insensitive)
-  let rules = match @sieve.RuleSet::from_files(rule_files, options~) {
-    Ok(rs) => rs
-    Err(e) => {
-      host_write_stderr(e.message())
-      return 1
-    }
-  }
-  let report = rules.audit()
-  let chunks = if as_json { report.json_chunks() } else { report.text_chunks() }
-  host_write_chunks(() => chunks.next().unwrap_or(""), true, () => (), error => {
-    host_set_exit_code(1)
-    host_write_stderr("audit: " + error)
-  })
-  if report.has_errors() || (strict && report.warning_count > 0) {
-    2
-  } else {
-    0
-  }
+  @sieve.RuleSet::from_files(rule_files, options~)
+  .map(rs => rs.audit())
+  .map_err(e => e.message())
 }
 
 ///|

@@ -259,6 +259,28 @@ try {
   assert.equal(issues[0].source.line, 3);
   assert.equal(issues[0].related_source.line, 1);
 
+  // Independent targets must exactly match individual runs including source paths.
+  const roots = ["one", "two space"].map(name =>
+    path.dirname(writeFile(name + "/.gitignore", "*.log\n")));
+  assert.equal(runCli(["audit", ...roots, "--strict"]).status, 2);
+  const separate = runCli(["audit", "--independent", ...roots, "--strict", "--json"]);
+  assert.equal(separate.status, 0, separate.stderr);
+  assert.equal(JSON.parse(separate.stdout).warning_count, 0);
+  writeFile("one/src/.gitignore", "logs/*/\n!logs/*/keep\n");
+  const targets = [...roots, classes];
+  const combined = runCli(["audit", ...targets, "--independent", "--json"]);
+  assert.equal(combined.status, 2, combined.stderr);
+  const summary = JSON.parse(combined.stdout);
+  assert.equal(summary.error_count, 1);
+  assert.equal(summary.warning_count, 1);
+  assert.equal(summary.project_count, 3);
+  assert.deepEqual(summary.projects, targets.map(target => ({
+    target, report: JSON.parse(runCli(["audit", target, "--json"]).stdout),
+  })));
+  const missing = runCli(["audit", "--independent", ...roots, path.join(tmpRoot, "missing"), "--json"]);
+  assert.equal(missing.status, 1);
+  assert.equal(missing.stdout, "");
+
   // Cross several output chunks with warnings only. Strict changes the status alone.
   writeFile("audit-many/.gitignore", 'logs/📁-"快照".log\n'.repeat(768));
   const warningDir = path.join(tmpRoot, "audit-many");
@@ -403,7 +425,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (23 end-to-end scenarios).");
+  console.log("CLI verification passed (24 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

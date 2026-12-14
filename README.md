@@ -23,12 +23,12 @@
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.25`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.26`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.25
+moon add Novanke/sievepath@0.1.26
 mkdir app
 ```
 
@@ -83,7 +83,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.25 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.26 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -141,6 +141,14 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --scope filter
 ```
 
 示例快照将忽略规则从 `main.mbt` 改为 `moon.pkg`。第 4 条命令会在三个 SDK 目录中分别新增忽略 `moon.pkg`，重新纳入 `main.mbt`。第 5 条仅影响 `filter_sdk` 下这两个文件。
+
+```sh
+node _build/js/release/build/cmd/main/main.js audit --independent examples/cli/before.ignore examples/cli/after.ignore --strict --json
+```
+
+默认 `audit A B` 将两份输入合并求值。检查独立仓库时使用 `audit --independent A B`，每个目录或规则文件都是独立项目，目录内部仍按层级加载规则。上例汇总 2 个项目、2 条规则、0 条诊断。JSON 的 `projects` 按输入顺序保留每个 `target` 和单独审计得到的 `report`，顶层汇总规则和诊断数量。SDK 可用 `AuditBatch::new([(名称, 规则集.audit()), ...])` 汇总独立报告。
+
+诊断不会中断后续项目。任一项目有错误（或 `--strict` 下有警告）时整体返回 2。读取失败返回 1，不输出部分报告。处理时逐个编译项目，所有项目的诊断会保留到开始分块输出。
 
 带值选项必须给出非空值。以 `--` 开头的路径可加 `./` 前缀。参数不完整时 CLI 返回 1。审计发现错误或严格模式下发现警告时返回 2。
 
