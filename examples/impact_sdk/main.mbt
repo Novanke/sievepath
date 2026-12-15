@@ -32,4 +32,14 @@ fn main {
     .unwrap()
   println("\n=== Flat (.dockerignore) Mode ===")
   println(docker_explain.to_text())
+
+  // Fail a release check when a protected path changes in the wrong direction.
+  let policy = @sieve.ImpactGuard::new(deny_include=["dist/*.json"], deny_ignore=[
+    "tests/*.snap",
+  ]).unwrap()
+  let risks = policy.check(impact).unwrap()
+  guard risks.length() == 2 else { abort("expected two protected changes") }
+  for risk in risks {
+    println(risk.to_text())
+  }
 }

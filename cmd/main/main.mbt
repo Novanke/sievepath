@@ -155,7 +155,7 @@ fn print_usage() -> Unit {
     #|  sievepath filter <dir> [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--show-ignored] [--json]
     #|  sievepath explain <dir> <path> [--is-dir] [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--json]
     #|  sievepath audit <path...> [--independent] [--ignore-name <name>] [--flat] [--case-insensitive] [--strict] [--json]
-    #|  sievepath diff --before <file> --after <file> --dir <dir> [--scope <relative-dir>] [--flat] [--case-insensitive] [--json]
+    #|  sievepath diff --before <file> --after <file> --dir <dir> [--scope <relative-dir>] [--deny-include <glob>] [--deny-ignore <glob>] [--flat] [--case-insensitive] [--json]
   println(help)
 }
 
@@ -428,6 +428,8 @@ fn audit_targets(
 
 ///|
 fn run_diff(args : Array[String]) -> Int32 {
+  let deny_include = []
+  let deny_ignore = []
   let mut before_file = ""
   let mut after_file = ""
   let mut dir = ""
@@ -439,7 +441,15 @@ fn run_diff(args : Array[String]) -> Int32 {
   let mut i = 1
   while i < args.length() {
     let a = args[i]
-    if a == "--before" && has_option_value(args, i) {
+    if (a == "--deny-include" || a == "--deny-ignore") &&
+      has_option_value(args, i) {
+      if a == "--deny-include" {
+        deny_include.push(args[i + 1])
+      } else {
+        deny_ignore.push(args[i + 1])
+      }
+      i += 2
+    } else if a == "--before" && has_option_value(args, i) {
       before_file = args[i + 1]
       i = i + 2
     } else if a == "--after" && has_option_value(args, i) {
@@ -473,10 +483,31 @@ fn run_diff(args : Array[String]) -> Int32 {
   }
 
   let options = cli_eval_options(flat, case_insensitive)
+  let policy = if deny_include.is_empty() && deny_ignore.is_empty() {
+    None
+  } else {
+    match
+      @sieve.ImpactGuard::new(
+        deny_ignore~,
+        deny_include~,
+        case_sensitive=options.case_sensitive,
+      ) {
+      Ok(value) => Some(value)
+      Err(error) => {
+        host_write_stderr("diff: " + error)
+        return 1
+      }
+    }
+  }
   match scope {
-    None => run_single_file_diff(dir, before_file, after_file, as_json, options)
+    None =>
+      run_single_file_diff(
+        dir, before_file, after_file, as_json, options, policy,
+      )
     Some(scope) =>
-      run_scoped_diff(dir, scope, before_file, after_file, as_json, options)
+      run_scoped_diff(
+        dir, scope, before_file, after_file, as_json, options, policy,
+      )
   }
 }
 

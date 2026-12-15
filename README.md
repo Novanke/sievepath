@@ -23,12 +23,12 @@
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.27`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.28`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.27
+moon add Novanke/sievepath@0.1.28
 mkdir app
 ```
 
@@ -83,7 +83,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.27 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.28 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -166,6 +166,21 @@ node _build/js/release/build/cmd/main/main.js audit --independent examples/cli/b
 `diff` 扫描一次目录树，按每批最多 512 个条目比较，汇总完计数后按原有分组写出结果。与 `filter` 一样，它使用系统临时目录暂存较大的路径与输出分组。 [大目录 diff 实测](docs/architecture.md#14-大目录-diff-实测)
 
 ---
+
+### 在 CI 中拦截规则变更
+
+给 `diff` 增加可重复的 `--deny-include <glob>`（禁止重新纳入）或 `--deny-ignore <glob>`（禁止新增忽略）。例如在比较发布清单时加上 `--deny-include ".env" --deny-ignore "/LICENSE" --deny-ignore "src/**/*.mbt"`。没有内置黑名单。用引号保护模式，避免 shell 先展开。
+
+在仓库根目录运行以下示例，预期退出码为 **2**。三个 SDK 目录下的 `moon.pkg` 变为忽略，`filter_sdk/main.mbt` 被重新纳入，合计 4 条风险。
+
+```sh
+node _build/js/release/build/cmd/main/main.js diff --dir examples --before examples/cli/before.ignore --after examples/cli/after.ignore --deny-ignore "moon.pkg" --deny-include "filter_sdk/*.mbt" --json
+```
+
+- 保护模式使用 SievePath 通用 Glob，始终相对 `--dir`，即使指定了 `--scope`。无斜杠的名称匹配任意层的同名条目，前导 `/` 锚定根目录。支持 `--case-insensitive`。不接受反选，匹配多个模式时只报告同方向首个命中。文件和目录分别计数，保护目录内容请使用 `dir/**`。
+- 退出码 0 表示没有受保护的变化，2 表示命中风险，1 表示参数、读取或输出错误等。保护模式遇到规则解析错误也返回 1。JSON 的 `risk_count` 和 `risks` 给出数量、方向、路径、目录标记与模式，`impact` 保留原始对比及解释链。未指定保护选项时输出不变。
+- 只检查当前扫描范围内发生忽略状态变化的条目，不读取文件正文，不识别已纳入且状态未变的敏感文件，也不检查文件是否缺失。风险明细按批次暂存。
+- SDK 见 `examples/impact_sdk/main.mbt`。先检查两份规则集的 `parse_issues`，再通过 `ImpactGuard::new(...)` 编译保护模式并复用 `check(impact)`。含非法路径的报告会返回错误。每条 `ImpactRisk` 保留原始 `PathImpact`，可追踪变更前后的规则来源。
 
 ## Git 兼容范围与验证
 
@@ -270,6 +285,7 @@ sievepath/
 ├── audit.mbt              # 静态规则审计器（不可达反选、遮蔽、重复、通配、语法）
 ├── audit_index.mbt        # 按目录作用域和模式索引审计候选
 ├── audit_candidates.mbt   # 按路径前缀和目录名筛选祖先目录的候选规则
+├── impact_guard.mbt       # 变更保护规则与风险报告
 ├── diff.mbt               # 规则变更影响对比分析器
 ├── format.mbt             # 确定性 RFC 8259 JSON 与终端可读文本格式化器
 ├── *_test.mbt             # 覆盖核心功能与边界压力的完整黑盒测试套件

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -45,10 +45,16 @@ try {
 
 const cli = "_build/js/release/build/cmd/main/main.js";
 const commands = readme.split("\n").filter(line => line.startsWith("node " + cli + " diff "));
-assert.equal(commands.length, 2);
+assert.equal(commands.length, 3);
 assert.equal(commands.filter(line => line.includes(" --scope filter_sdk ")).length, 1);
 for (const command of commands) {
-  const args = command.split(" ").slice(1);
+  const args = command.split(" ").slice(1).map(arg => arg.replace(/^"|"$/g, ""));
+  if (args.includes("--deny-ignore")) {
+    const run = spawnSync(process.execPath, args, { encoding: "utf8" });
+    assert.equal(run.status, 2, run.stderr);
+    assert.equal(JSON.parse(run.stdout).risk_count, 4);
+    continue;
+  }
   const result = JSON.parse(execFileSync(process.execPath, args, { encoding: "utf8" }));
   const dirs = args.includes("--scope") ? ["filter_sdk"] : ["audit_sdk", "filter_sdk", "impact_sdk"];
   assert.deepEqual(result.newly_ignored.map(item => item.path), dirs.map(dir => dir + "/moon.pkg"));

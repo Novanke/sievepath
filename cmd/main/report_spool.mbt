@@ -81,7 +81,7 @@ extern "js" fn host_with_report_spool(
   #|       };
   #|     }
   #|     const paths = channel("paths");
-  #|     const output = [channel("section-0"), channel("section-1"), channel("section-2")];
+  #|     const output = [channel("section-0"), channel("section-1"), channel("section-2"), channel("risks")];
   #|     let closed = false, started = false;
   #|     cleanup = () => {
   #|       if (closed) return;

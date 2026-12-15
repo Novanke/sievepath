@@ -364,6 +364,34 @@ try {
   assert.equal(scopedImpact.newly_included[1].after.reason.source.file, "app/dist/.gitignore");
   assert.deepEqual(fs.readdirSync(scopedRoot).sort(), [".gitignore", "app"]);
 
+  const guarded = runCli(["diff", "--dir", scopedRoot, "--scope", "./app/",
+    "--before", path.join(tmpRoot, "rules/app-old"), "--after", path.join(tmpRoot, "rules/app-new"),
+    "--deny-ignore", "app/*.txt", "--deny-include", "*.wasm", "--json"]);
+  assert.equal(guarded.status, 2, guarded.stderr);
+  const checked = JSON.parse(guarded.stdout);
+  assert.deepEqual(checked.impact, scopedImpact);
+  assert.equal(checked.risk_count, 2);
+  assert.deepEqual(checked.risks.map(r => r.path), ["app/restore.txt", "app/dist/keep.wasm"]);
+
+  const rootGuard = path.join(tmpRoot, "release");
+  for (const file of [".env", "LICENSE", "src/lib/main.mbt", "README.md"]) writeFile("release/" + file, "");
+  const releaseArgs = ["diff", "--dir", rootGuard, "--before", writeFile("rules/base", ".env\n"),
+    "--after", writeFile("rules/changed", "LICENSE\nsrc/\n")];
+  const blockedRelease = runCli([...releaseArgs, "--deny-include", ".env", "--deny-ignore", "/LICENSE",
+    "--deny-ignore", "src/**/*.mbt"]);
+  assert.equal(blockedRelease.status, 2, blockedRelease.stderr);
+  assert.match(blockedRelease.stdout, /Protected changes: 3/);
+  assert.match(blockedRelease.stdout, /newly_included "\.env"/);
+  const cleanRelease = runCli([...releaseArgs, "--deny-ignore", "README.md", "--json"]);
+  assert.equal(cleanRelease.status, 0, cleanRelease.stderr);
+  assert.deepEqual(JSON.parse(cleanRelease.stdout).risks, []);
+  for (const flags of [["--deny-ignore", "--json"], ["--deny-include", "["],
+    ["--deny-ignore", "!LICENSE"], ["--deny-include", ".env", "--after", writeFile("rules/broken", "[bad")]]) {
+    const failed = runCli([...releaseArgs, ...flags]);
+    assert.equal(failed.status, 1);
+    assert.equal(failed.stdout, "");
+  }
+
   // 7. 错误输入防护（不存在路径与越界路径返回非零退出码）
   const badPathRes = runCli(["explain", repoDir, "../escape.txt"]);
   assert.equal(badPathRes.status, 1);
@@ -425,7 +453,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (24 end-to-end scenarios).");
+  console.log("CLI verification passed (26 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });
