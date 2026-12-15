@@ -23,12 +23,12 @@
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.29`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.30`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.29
+moon add Novanke/sievepath@0.1.30
 mkdir app
 ```
 
@@ -83,7 +83,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.29 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.30 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -130,6 +130,8 @@ moon build --target js --release --deny-warn
 
 `explain` 为单个目标生成解释。它按目录扫描顺序分块读取规则文件，在目标的作用域内只保留命中目标或相关祖先的规则，包括解释被阻断反选所需的规则。全局编号仍按作用域顺序和有效规则计数分配。`--rules <file>` 同样支持分块读取。MoonBit 调用方可通过 `explain_from_chunks(...)` 提供已解码的文本块，也可使用 `explain_from_reader(...)` 或 `explain_from_files(...)` 传入完整文件文本。
 
+CLI 读取的规则文件必须是无 NUL 字节的 UTF-8 文本。自 0.1.30 起，四个命令遇到无效编码、末尾截断的字符或 NUL 字节时，会向标准错误输出文件路径和原因，返回 1，不输出部分结果。`explain` 也会校验扫描到但不参与目标匹配的规则文件。合法的 U+FFFD 可正常匹配。若编辑器保存成了 UTF-16，请转换为 UTF-8 后重试。SDK 接收已解码的字符串，由调用方负责文件解码。
+
 ### 常用子命令
 
 ```sh
@@ -154,6 +156,8 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --scope filter
 ```sh
 node _build/js/release/build/cmd/main/main.js audit --independent examples/cli/before.ignore examples/cli/after.ignore --strict --json
 ```
+
+审计提示 `duplicate_rule` 时，注意检查两次出现之间的规则。例如依次写入 `*.log`、`!keep.log`、`*.log`，最后一条会重新忽略 `keep.log`。若要保持筛选结果，应保留最后一条，考虑删除第一条，并用 `diff` 复核。删除规则可能改变解释链和编号。
 
 默认 `audit A B` 将两份输入合并求值。检查独立仓库时使用 `audit --independent A B`，每个目录或规则文件都是独立项目，目录内部仍按层级加载规则。上例汇总 2 个项目、2 条规则、0 条诊断。JSON 的 `projects` 按输入顺序保留每个 `target` 和单独审计得到的 `report`，顶层汇总规则和诊断数量。SDK 可用 `AuditBatch::new([(名称, 规则集.audit()), ...])` 汇总独立报告。
 
@@ -198,7 +202,7 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --before examp
 
 默认 Git 模式下，字符类中的斜杠也会把规则限定到当前作用域，例如 `[!/]*.txt` 只匹配本层的文本文件。只有制表符的行是有效规则，会占用一个全局编号，后续规则编号可能与 0.1.28 不同。通用 Glob 和扁平模式保留原有处理。
 
-验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。Windows 验证 20 个真实目录场景、104 条路径，Ubuntu 另验证含字面制表符和反斜杠的文件名及规则作用域，合计 23 个场景、120 条路径。CI 日志记录运行器的 Git 版本。
+验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。Windows 验证 22 个真实目录场景、112 条路径，Ubuntu 另验证含字面制表符和反斜杠的文件名及规则作用域，合计 25 个场景、128 条路径。CI 日志记录运行器的 Git 版本。
 
 默认忽略模式对有效 UTF-8 路径按字节匹配 `?` 和括号表达式。比如 `?.log` 匹配 `a.log`，而 `é.log` 与 `测.log` 分别需要两个和三个问号。通用 `glob_match(...)` 与 `--flat` 仍按 Unicode 标量匹配。
 

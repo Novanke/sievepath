@@ -56,42 +56,40 @@ extern "js" fn host_write_stderr(msg : String) -> Unit =
   #| (msg) => { process.stderr.write(msg + "\n"); }
 
 ///|
-/// 读取 UTF-8 文本文件；返回前缀 `OK:` 或 `ERR:` 以便纯 MoonBit 层安全处理。
-extern "js" fn host_read_file(path : String) -> String =
-  #| (p) => {
-  #|   const fs = require("node:fs");
+/// 文件字节只在回调期间可用，解码和输入校验由 MoonBit 处理。
+extern "js" fn host_read_file(
+  path : String,
+  accept : (Bytes) -> Unit,
+) -> String =
+  #| (p, accept) => {
   #|   try {
-  #|     return "OK:" + fs.readFileSync(p, "utf8");
+  #|     accept(require("node:fs").readFileSync(p));
+  #|     return "";
   #|   } catch (e) {
-  #|     return "ERR:" + (e && e.message ? e.message : String(e));
+  #|     return e && e.message ? e.message : String(e);
   #|   }
   #| }
 
 ///|
-/// 复用一个字节缓冲区读取规则文件，解码器保留跨块的 UTF-8 字节。
-extern "js" fn host_rule_reader() -> (String, Bool, (String) -> Unit) -> String =
+/// 回调返回应留至下一块的尾部字节数，负值表示停止。文件结束时提交剩余字节。
+extern "js" fn host_rule_reader() -> (String, (Bytes, Bool) -> Int32) -> String =
   #| () => {
   #|   const fs = require("node:fs");
-  #|   const { StringDecoder } = require("node:string_decoder");
   #|   const buffer = Buffer.allocUnsafe(64 * 1024);
   #|   const message = e => e && e.message ? e.message : String(e);
-  #|   return (file, decode, emit) => {
+  #|   return (file, accept) => {
   #|     let fd;
   #|     let failure = "";
   #|     try {
   #|       fd = fs.openSync(file, "r");
-  #|       const decoder = decode ? new StringDecoder("utf8") : null;
+  #|       let tail = 0;
   #|       for (;;) {
-  #|         const length = fs.readSync(fd, buffer, 0, buffer.length, null);
-  #|         if (length === 0) break;
-  #|         if (decoder) {
-  #|           const text = decoder.write(buffer.subarray(0, length));
-  #|           if (text !== "") emit(text);
-  #|         }
-  #|       }
-  #|       if (decoder) {
-  #|         const tail = decoder.end();
-  #|         if (tail !== "") emit(tail);
+  #|         const length = fs.readSync(fd, buffer, tail, buffer.length - tail, null);
+  #|         const end = tail + length;
+  #|         if (!end) break;
+  #|         tail = accept(buffer.subarray(0, end), length === 0);
+  #|         if (tail < 0 || length === 0) break;
+  #|         if (tail) buffer.copyWithin(0, end - tail, end);
   #|       }
   #|     } catch (e) {
   #|       failure = message(e);

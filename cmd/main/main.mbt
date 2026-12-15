@@ -1,16 +1,4 @@
 ///|
-fn read_text_file(path : String) -> Result[String, String] {
-  let raw = host_read_file(path)
-  if raw.strip_prefix("OK:") is Some(content) {
-    Ok(content.to_owned())
-  } else if raw.strip_prefix("ERR:") is Some(error) {
-    Err(error.to_owned())
-  } else {
-    Err("unexpected host read response")
-  }
-}
-
-///|
 fn scan_directory_rule_files(
   root : String,
   ignore_name : String,
@@ -57,22 +45,6 @@ fn read_scanned_rule_text(parts : FixedArray[String]) -> Result[String, String] 
   read_text_file(abs_file).map_err(err => {
     "failed to read " + abs_file + ": " + err
   })
-}
-
-///|
-fn open_rule_reader() -> (String, ((String) -> Unit)?) -> Result[Unit, String] {
-  let read = host_rule_reader()
-  (file, emit) => {
-    let error = match emit {
-      Some(write) => read(file, true, write)
-      None => read(file, false, _ => ())
-    }
-    if error == "" {
-      Ok(())
-    } else {
-      Err(error)
-    }
-  }
 }
 
 ///|

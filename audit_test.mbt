@@ -432,3 +432,34 @@ test "wildcard audit isolates sibling directories and restores later ignores" {
   assert_eq(errors[0].source.line, 4)
   assert_eq(errors[0].related_source.unwrap().line, 3)
 }
+
+///|
+test "audit keeps the last duplicate when an intervening rule changes a decision" {
+  for
+    (text, earlier_removed, later_removed, ignored) in [
+      ("*.log\n!keep.log\n*.log", "!keep.log\n*.log", "*.log\n!keep.log", true),
+      (
+        "!keep.log\n*.log\n!keep.log", "*.log\n!keep.log", "!keep.log\n*.log", false,
+      ),
+    ] {
+    let rules = @sievepath.RuleSet::from_gitignore(text).unwrap()
+    let findings = rules.audit().findings.filter(f => {
+      f.kind == @sievepath.DuplicateRule
+    })
+    assert_eq(findings.length(), 1)
+    let issue = findings[0]
+    assert_eq(issue.source.line, 3)
+    assert_eq(issue.related_source.unwrap().line, 1)
+    assert_true(issue.suggestion.contains("keep this later rule"))
+    let earlier = @sievepath.RuleSet::from_gitignore(earlier_removed).unwrap()
+    let later = @sievepath.RuleSet::from_gitignore(later_removed).unwrap()
+    assert_eq(rules.is_ignored("keep.log").unwrap(), ignored)
+    assert_eq(earlier.is_ignored("keep.log").unwrap(), ignored)
+    assert_eq(later.is_ignored("keep.log").unwrap(), !ignored)
+    let impact = @sievepath.compare_rulesets_paths(rules, earlier, [
+      "keep.log", "sub/keep.log", "other.log", "main.mbt",
+    ])
+    assert_true(impact.newly_ignored.is_empty())
+    assert_true(impact.newly_included.is_empty())
+  }
+}

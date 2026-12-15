@@ -284,7 +284,7 @@ pub fn RuleSet::audit(self : RuleSet) -> AuditReport {
       })
     }
 
-    // 6. 检查同作用域中紧邻之前的重复规则（忽略中间被相反动作切隔的情况）
+    // 6. 同一模式再次出现时，中间的其他模式可能改变匹配结果，应保留后一次。
     let previous = index.duplicates[i]
     if previous >= 0 {
       findings.push({
@@ -292,8 +292,16 @@ pub fn RuleSet::audit(self : RuleSet) -> AuditReport {
         kind: DuplicateRule,
         source: rule.source,
         related_source: Some(self.rules[previous].source),
-        message: "duplicate rule repeats an earlier active rule in the same scope",
-        suggestion: "remove the duplicate line to keep the rule set concise",
+        message: if previous + 1 == i {
+          "duplicate rule repeats an earlier active rule in the same scope"
+        } else {
+          "rule repeats an earlier rule in the same scope after intervening rules"
+        },
+        suggestion: if previous + 1 == i {
+          "remove the duplicate line to keep the rule set concise"
+        } else {
+          "keep this later rule and review the earlier occurrence for removal because intervening rules may change the result"
+        },
       })
     }
 

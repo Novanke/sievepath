@@ -19,6 +19,18 @@ const distFiles = [
 
 const cases = [
   {
+    name: "later duplicate reinstates ignore after a narrower exception",
+    rules: { ".gitignore": "*.log\n!keep.log\n*.log\n" },
+    files: ["keep.log", "sub/keep.log", "other.log", "main.mbt"],
+    kept: ["main.mbt"],
+  },
+  {
+    name: "removing the earlier occurrence preserves the final decision",
+    rules: { ".gitignore": "!keep.log\n*.log\n" },
+    files: ["keep.log", "sub/keep.log", "other.log", "main.mbt"],
+    kept: ["main.mbt"],
+  },
+  {
     name: "class slashes anchor a rule to its own directory",
     rules: { "src/.gitignore": "[!/]*.txt\n[a\\/].log\n" },
     files: ["a.txt", "src/a.txt", "src/sub/a.txt", "src/a.log", "src/b.log", "src/sub/a.log"],

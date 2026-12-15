@@ -464,7 +464,52 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (28 end-to-end scenarios).");
+  // Encoding failures are input failures even after successful reads or matches.
+  const binaryRoot = path.join(tmpRoot, "binary");
+  const scratch = path.join(tmpRoot, "scratch");
+  fs.mkdirSync(scratch);
+  const scratchEnv = { ...process.env, TMPDIR: scratch, TMP: scratch, TEMP: scratch };
+  writeFile("binary/keep.log", "");
+  const invalidFile = writeFile("binary/.gitignore", Buffer.from("*.log\0junk\n"));
+  function assertReadFailure(result, file, cause) {
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, "");
+    assert.ok(result.stderr.includes(file), result.stderr);
+    assert.match(result.stderr, cause);
+    assert.deepEqual(fs.readdirSync(scratch), []);
+  }
+  for (const args of [
+    ["filter", binaryRoot, "--json"],
+    ["explain", binaryRoot, "keep.log"],
+    ["audit", "--independent", rootRule, binaryRoot, "--strict", "--json"],
+    ["diff", "--dir", binaryRoot, "--before", rootRule, "--after", invalidFile, "--deny-ignore", "*.log", "--json"],
+  ]) assertReadFailure(runCli(args, scratchEnv), invalidFile, /NUL byte/);
+
+  const cut = Buffer.concat([Buffer.from("*.log\n#"), Buffer.alloc(65528, 97), Buffer.from([0xf0, 0x9f])]);
+  fs.writeFileSync(invalidFile, cut);
+  for (const args of [
+    ["audit", invalidFile, "--strict"],
+    ["filter", binaryRoot, "--rules", invalidFile],
+    ["explain", binaryRoot, "keep.log", "--rules", invalidFile, "--json"],
+    ["diff", "--dir", binaryRoot, "--before", invalidFile, "--after", rootRule],
+  ]) assertReadFailure(runCli(args, scratchEnv), invalidFile, /invalid UTF-8/);
+
+  // A sibling skipped by the parser must still be checked in scan order.
+  const sibling = writeFile("binary/z/.gitignore", Buffer.from([0xff]));
+  writeFile("binary/zz/.gitignore", "\0");
+  fs.writeFileSync(invalidFile, Buffer.concat([cut, Buffer.from([0xa6, 0x8a])]));
+  const skipped = probeExplain("keep.log", [invalidFile, sibling], {
+    dir: binaryRoot, files: [invalidFile, sibling], closeFault: sibling,
+  });
+  assertReadFailure(skipped, sibling, /invalid UTF-8/);
+  assertReadFailure(runCli(["diff", "--dir", binaryRoot, "--scope", ".", "--before", rootRule,
+    "--after", invalidFile, "--json"], scratchEnv), sibling, /invalid UTF-8/);
+  const literal = writeFile("literal/.gitignore", "\uFEFF\uFFFD.log\r\n");
+  const valid = runCli(["explain", binaryRoot, "\uFFFD.log", "--rules", literal, "--json"]);
+  assert.equal(valid.status, 0, valid.stderr);
+  assert.equal(JSON.parse(valid.stdout).decision.verdict, "ignored");
+
+  console.log("CLI verification passed (32 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });
