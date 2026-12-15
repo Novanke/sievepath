@@ -377,6 +377,17 @@ try {
   for (const file of [".env", "LICENSE", "src/lib/main.mbt", "README.md"]) writeFile("release/" + file, "");
   const releaseArgs = ["diff", "--dir", rootGuard, "--before", writeFile("rules/base", ".env\n"),
     "--after", writeFile("rules/changed", "LICENSE\nsrc/\n")];
+  for (const args of [["filter", repoDir], ["audit", repoDir, "--strict"], ["explain", repoDir, "debug.log"]]) {
+    const invalid = runCli([...args, "--ignore-name", "./.gitignore"]);
+    assert.equal(invalid.status, 1);
+    assert.equal(invalid.stdout, "");
+    assert.match(invalid.stderr, /--ignore-name/);
+  }
+  const anchored = runCli([...releaseArgs, "--deny-ignore", "./LICENSE", "--json"]);
+  assert.equal(anchored.status, 2, anchored.stderr);
+  assert.equal(JSON.parse(anchored.stdout).risks[0].pattern, "./LICENSE");
+  assert.equal(runCli([...releaseArgs, "--deny-ignore", "../LICENSE"]).status, 1);
+
   const blockedRelease = runCli([...releaseArgs, "--deny-include", ".env", "--deny-ignore", "/LICENSE",
     "--deny-ignore", "src/**/*.mbt"]);
   assert.equal(blockedRelease.status, 2, blockedRelease.stderr);
@@ -453,7 +464,7 @@ try {
   assert.match(badSpool.stderr, /failed to read rule file/);
   assert.deepEqual(fs.readdirSync(large).sort(), [".gitignore", "dist"]);
 
-  console.log("CLI verification passed (26 end-to-end scenarios).");
+  console.log("CLI verification passed (28 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

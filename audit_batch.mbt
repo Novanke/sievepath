@@ -16,8 +16,9 @@ pub fn AuditBatch::new(reports : Array[(String, AuditReport)]) -> AuditBatch {
   let mut errors = 0L
   let mut warnings = 0L
   let mut infos = 0L
-  for entry in reports {
-    let (_, report) = entry
+  let projects = []
+  for (name, report) in reports {
+    projects.push((name, { ..report, findings: report.findings.copy(), }))
     rules += report.rule_count.to_int64()
     errors += report.error_count.to_int64()
     warnings += report.warning_count.to_int64()
@@ -29,7 +30,7 @@ pub fn AuditBatch::new(reports : Array[(String, AuditReport)]) -> AuditBatch {
     error_count: errors,
     warning_count: warnings,
     info_count: infos,
-    projects: reports.copy(),
+    projects,
   }
 }
 

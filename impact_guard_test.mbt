@@ -69,3 +69,23 @@ test "guard escapes risk fields and leaves ordinary impact JSON unchanged" {
   assert_false(risk.to_text().contains("\n"))
   assert_eq(report.to_json_string(), json)
 }
+
+///|
+test "dot prefix anchors protection globs and retains original evidence" {
+  let before = @sievepath.RuleSet::from_gitignore(".env").unwrap()
+  let after = @sievepath.RuleSet::from_gitignore("LICENSE").unwrap()
+  let report = @sievepath.compare_rulesets_paths(before, after, [
+    "LICENSE", "sub/LICENSE", ".env", "sub/.env",
+  ])
+  let policy = @sievepath.ImpactGuard::new(deny_ignore=["./LICENSE"], deny_include=[
+    "./.env",
+  ]).unwrap()
+  let risks = policy.check(report).unwrap()
+  assert_eq(risks.map(r => (r.change.path, r.pattern)), [
+    ("LICENSE", "./LICENSE"),
+    (".env", "./.env"),
+  ])
+  for bad in ["../LICENSE", "src/../LICENSE", "src/./file", ".", "./"] {
+    assert_true(@sievepath.ImpactGuard::new(deny_ignore=[bad]) is Err(_))
+  }
+}

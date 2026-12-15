@@ -166,6 +166,17 @@ fn has_option_value(args : Array[String], i : Int32) -> Bool {
 }
 
 ///|
+/// The walker compares a single directory entry at every level. A path
+/// would match nothing and could make a strict audit pass with zero rules.
+fn valid_ignore_name(name : String) -> Bool {
+  name != "." &&
+  name != ".." &&
+  name != ".git" &&
+  !name.contains("/") &&
+  !(host_uses_windows_paths() && name.contains("\\"))
+}
+
+///|
 fn run_filter(args : Array[String]) -> Int32 {
   let mut dir = ""
   let mut ignore_name = ".gitignore"
@@ -179,6 +190,12 @@ fn run_filter(args : Array[String]) -> Int32 {
   while i < args.length() {
     let a = args[i]
     if a == "--ignore-name" && has_option_value(args, i) {
+      if !valid_ignore_name(args[i + 1]) {
+        host_write_stderr(
+          "--ignore-name expects a file name, not a path or reserved directory",
+        )
+        return 1
+      }
       ignore_name = args[i + 1]
       i = i + 2
     } else if a == "--rules" && has_option_value(args, i) {
@@ -242,6 +259,12 @@ fn run_explain(args : Array[String]) -> Int32 {
       is_dir = true
       i = i + 1
     } else if a == "--ignore-name" && has_option_value(args, i) {
+      if !valid_ignore_name(args[i + 1]) {
+        host_write_stderr(
+          "--ignore-name expects a file name, not a path or reserved directory",
+        )
+        return 1
+      }
       ignore_name = args[i + 1]
       i = i + 2
     } else if a == "--rules" && has_option_value(args, i) {
@@ -320,6 +343,12 @@ fn run_audit(args : Array[String]) -> Int32 {
   while i < args.length() {
     let a = args[i]
     if a == "--ignore-name" && has_option_value(args, i) {
+      if !valid_ignore_name(args[i + 1]) {
+        host_write_stderr(
+          "--ignore-name expects a file name, not a path or reserved directory",
+        )
+        return 1
+      }
       ignore_name = args[i + 1]
       i = i + 2
     } else if a == "--flat" {

@@ -25,13 +25,26 @@ fn compile_protections(
       pattern.contains("\r") {
       return Err("expected one protection glob without NUL or line breaks")
     }
-    match compile_rule(pattern) {
+    // Treat ./ as a root anchor, not a literal directory named ".".
+    // Keep the original option spelling in risk evidence.
+    let glob = match pattern.strip_prefix("./") {
+      Some(rest) => "/" + rest.to_owned()
+      None => pattern
+    }
+    match compile_rule(glob) {
       Err(error) => return Err(pattern + ": " + error.message())
       Ok(rule) => {
         if rule.action == Include {
           return Err("protection globs do not accept negation: " + pattern)
         }
-        out.push(rule)
+        for segment in rule.segments {
+          match literal_segment_text(segment) {
+            Some(".") | Some("..") =>
+              return Err("invalid protection path segment: " + pattern)
+            _ => ()
+          }
+        }
+        out.push({ ..rule, source: { ..rule.source, raw_line: pattern, }, })
       }
     }
   }

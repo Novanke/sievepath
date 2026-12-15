@@ -61,7 +61,10 @@ test "scoped explanation counts valid sibling rules in global order" {
   let scoped = @sievepath.explain_from_files(files, target).unwrap()
   assert_eq(scoped, full)
   assert_eq(scoped.to_json_string(), full.to_json_string())
-  assert_eq(scoped.decision.trace.map(step => step.rule_id), [1, 6, 8])
+  assert_eq(
+    scoped.decision.trace.map(step => step.rule_id), // Git counts the literal space + tab on line 2 as a valid rule.
+    [1, 7, 9],
+  )
   assert_eq(scoped.decision.effective_rule().unwrap().file, "z/last")
 }
 

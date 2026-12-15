@@ -335,3 +335,36 @@ test "Git star runs respect escaped stars, mixed segments and escaped separators
     assert_eq(rules.is_ignored("a/i/j/y"), Ok(true))
   }
 }
+
+///|
+test "Git slash in a character class anchors without splitting the class" {
+  for pattern in ["[a/].txt", "[a\\/].txt", "[!/]*.txt", "[^/]*.txt"] {
+    let rules = @sievepath.RuleSet::from_gitignore(pattern, scope_dir="src").unwrap()
+    assert_eq(rules.is_ignored("src/a.txt"), Ok(true))
+    assert_eq(rules.is_ignored("src/sub/a.txt"), Ok(false))
+    assert_eq(rules.is_ignored("a.txt"), Ok(false))
+    assert_eq(@sievepath.glob_match(pattern, "sub/a.txt"), Ok(true))
+  }
+}
+
+///|
+test "Git tabs remain literal after BOM and CRLF and update cached ids" {
+  let cache = @sievepath.RuleCache::new()
+  let late = @sievepath.RuleFileInput::new("z/.gitignore", "z", "*.log")
+  ignore(cache.refresh([late]).unwrap())
+  let files = [
+    @sievepath.RuleFileInput::new("rules", "", "\u{FEFF}\t  \r\n  \r\n \t\r\n"),
+    late,
+  ]
+  let stats = cache.refresh(files).unwrap()
+  assert_eq(stats.reused_files, 1)
+  assert_eq(stats.rule_count, 3)
+  let full = @sievepath.RuleSet::from_files(files).unwrap()
+  assert_eq(full.is_ignored("\t"), Ok(true))
+  assert_eq(full.is_ignored(" \t"), Ok(true))
+  assert_eq(full.is_ignored("  "), Ok(false))
+  let result = cache.explain_detailed("z/a.log").unwrap()
+  assert_eq(result.decision.trace[0].rule_id, 3)
+  assert_eq(result, @sievepath.explain_from_files(files, "z/a.log").unwrap())
+  assert_eq(cache.snapshot(), full)
+}

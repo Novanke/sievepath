@@ -19,6 +19,12 @@ const distFiles = [
 
 const cases = [
   {
+    name: "class slashes anchor a rule to its own directory",
+    rules: { "src/.gitignore": "[!/]*.txt\n[a\\/].log\n" },
+    files: ["a.txt", "src/a.txt", "src/sub/a.txt", "src/a.log", "src/b.log", "src/sub/a.log"],
+    kept: ["a.txt", "src/sub/a.txt", "src/b.log", "src/sub/a.log"],
+  },
+  {
     name: "wildcard parent blocks the file exception",
     rules: { ".gitignore": "logs/*/\n!logs/*/keep.log\n" },
     files: ["logs/api/keep.log", "logs/web/keep.log", "logs/keep.log"],
@@ -164,6 +170,11 @@ const cases = [
 
 if (process.platform !== "win32") {
   cases.push({
+    name: "tabs alone form a literal Git pattern",
+    rules: { ".gitignore": "\t  \r\n \t\r\n" },
+    files: ["\t", " \t", "sub/\t", "x\t"],
+    kept: ["x\t"],
+  }, {
     name: "a literal tab in file and directory names survives the CLI scan",
     rules: {
       ".gitignore": "*.log\n",

@@ -44,3 +44,17 @@ test "empty audit batch has no phantom projects" {
     "{\"project_count\":0,\"rule_count\":0,\"error_count\":0,\"warning_count\":0,\"info_count\":0,\"projects\":[]}",
   )
 }
+
+///|
+test "batch snapshot does not borrow the caller's mutable findings" {
+  let report = @sievepath.RuleSet::from_gitignore("*.tmp\n*.tmp\n")
+    .unwrap()
+    .audit()
+  let batch = @sievepath.AuditBatch::new([("a", report)])
+  let json = batch.json_chunks().collect().join("")
+  let text = batch.text_chunks().collect().join("")
+  report.findings.clear()
+  assert_true(batch.failed(strict=true))
+  assert_eq(batch.json_chunks().collect().join(""), json)
+  assert_eq(batch.text_chunks().collect().join(""), text)
+}

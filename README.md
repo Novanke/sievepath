@@ -23,12 +23,12 @@
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.28`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.29`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.28
+moon add Novanke/sievepath@0.1.29
 mkdir app
 ```
 
@@ -83,7 +83,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.28 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.29 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -159,6 +159,8 @@ node _build/js/release/build/cmd/main/main.js audit --independent examples/cli/b
 
 诊断不会中断后续项目。任一项目有错误（或 `--strict` 下有警告）时整体返回 2。读取失败返回 1，不输出部分报告。处理时逐个编译项目，所有项目的诊断会保留到开始分块输出。
 
+扫描选项 `--ignore-name` 只接受文件名，例如 `.gitignore`。传入 `./.gitignore` 等路径时返回 1，避免静默漏读。
+
 带值选项必须给出非空值。以 `--` 开头的路径可加 `./` 前缀。参数不完整时 CLI 返回 1。审计发现错误或严格模式下发现警告时返回 2。
 
 `--scope` 指定相对 `--dir` 的实际目录，根目录用 `--scope .`。目录名使用扫描时的准确拼写。两份快照分别覆盖该目录的 `.gitignore`，其他已发现的 `.gitignore` 参与两次求值。新增或删除规则文件时可以用空文件表示其中一种状态。两次求值使用同一组现有路径，快照规则的来源显示为被替换的 `.gitignore` 路径。
@@ -177,7 +179,7 @@ node _build/js/release/build/cmd/main/main.js audit --independent examples/cli/b
 node _build/js/release/build/cmd/main/main.js diff --dir examples --before examples/cli/before.ignore --after examples/cli/after.ignore --deny-ignore "moon.pkg" --deny-include "filter_sdk/*.mbt" --json
 ```
 
-- 保护模式使用 SievePath 通用 Glob，始终相对 `--dir`，即使指定了 `--scope`。无斜杠的名称匹配任意层的同名条目，前导 `/` 锚定根目录。支持 `--case-insensitive`。不接受反选，匹配多个模式时只报告同方向首个命中。文件和目录分别计数，保护目录内容请使用 `dir/**`。
+- 保护模式使用 SievePath 通用 Glob，始终相对 `--dir`，即使指定了 `--scope`。无斜杠的名称匹配任意层的同名条目，前导 `/` 或 `./` 锚定根目录，拒绝路径中的 `..` 和中间的 `.` 段。支持 `--case-insensitive`。不接受反选，匹配多个模式时只报告同方向首个命中。文件和目录分别计数，保护目录内容请使用 `dir/**`。
 - 退出码 0 表示没有受保护的变化，2 表示命中风险，1 表示参数、读取或输出错误等。保护模式遇到规则解析错误也返回 1。JSON 的 `risk_count` 和 `risks` 给出数量、方向、路径、目录标记与模式，`impact` 保留原始对比及解释链。未指定保护选项时输出不变。
 - 只检查当前扫描范围内发生忽略状态变化的条目，不读取文件正文，不识别已纳入且状态未变的敏感文件，也不检查文件是否缺失。风险明细按批次暂存。
 - SDK 见 `examples/impact_sdk/main.mbt`。先检查两份规则集的 `parse_issues`，再通过 `ImpactGuard::new(...)` 编译保护模式并复用 `check(impact)`。含非法路径的报告会返回错误。每条 `ImpactRisk` 保留原始 `PathImpact`，可追踪变更前后的规则来源。
@@ -194,7 +196,9 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --before examp
 
 这项检查只在固定前缀下能证明所有直接子目录均被忽略时报告错误。可能放行目录的规则会使检查保守跳过，不对任意通配符之间的包含关系作推断。`**` 可以跨零层目录，不能单凭它认定父目录不可达。
 
-验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。Windows 验证 19 个真实目录场景、98 条路径，Ubuntu 另验证含字面制表符和反斜杠的文件名及规则作用域，合计 21 个场景、110 条路径。CI 日志记录运行器的 Git 版本。
+默认 Git 模式下，字符类中的斜杠也会把规则限定到当前作用域，例如 `[!/]*.txt` 只匹配本层的文本文件。只有制表符的行是有效规则，会占用一个全局编号，后续规则编号可能与 0.1.28 不同。通用 Glob 和扁平模式保留原有处理。
+
+验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。Windows 验证 20 个真实目录场景、104 条路径，Ubuntu 另验证含字面制表符和反斜杠的文件名及规则作用域，合计 23 个场景、120 条路径。CI 日志记录运行器的 Git 版本。
 
 默认忽略模式对有效 UTF-8 路径按字节匹配 `?` 和括号表达式。比如 `?.log` 匹配 `a.log`，而 `é.log` 与 `测.log` 分别需要两个和三个问号。通用 `glob_match(...)` 与 `--flat` 仍按 Unicode 标量匹配。
 

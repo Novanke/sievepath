@@ -527,7 +527,7 @@ fn scan_rule_line(
     return Ok(CommentSyntax)
   }
   let chars = strip_trailing_unescaped_spaces(raw_line)
-  if chars.is_empty() || is_all_whitespace(chars) {
+  if chars.is_empty() || (!gitignore && is_all_whitespace(chars)) {
     return Ok(BlankSyntax)
   }
 
@@ -591,13 +591,19 @@ fn scan_rule_line(
       if i + 1 >= end {
         return Err(TrailingEscape(i))
       }
-      if gitignore && !in_class && chars[i + 1] == '/' {
+      if gitignore && chars[i + 1] == '/' {
         has_internal_slash = true
-        raw_ranges.push((seg_start, i))
-        seg_start = i + 2
+        if !in_class {
+          raw_ranges.push((seg_start, i))
+          seg_start = i + 2
+        }
       }
       i = i + 2
       continue
+    }
+    // Git anchors on any slash, even a class member, without splitting the class.
+    if gitignore && in_class && c == '/' {
+      has_internal_slash = true
     }
     if gitignore && in_class && c == '[' {
       match posix_class_end(chars, i, end) {
