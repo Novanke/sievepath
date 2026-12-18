@@ -71,6 +71,8 @@ jobs:
           moon test --target js --deny-warn
           moon build --target wasm-gc --release --deny-warn
           moon build --target js --release --deny-warn
+      - name: Report JS unit coverage and enforce the core floor
+        run: node scripts/coverage.mjs
       - name: Run SDK examples and end-to-end CLI verification
         shell: bash
         run: |

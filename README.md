@@ -14,7 +14,7 @@
 适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
 
 ```sh
-git clone --branch v0.1.33 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.34 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 ```
@@ -41,12 +41,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.33`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.34`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.33
+moon add Novanke/sievepath@0.1.34
 mkdir app
 ```
 
@@ -113,7 +113,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.33 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.34 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -318,12 +318,15 @@ moon run examples/audit_sdk --target js --release --deny-warn
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 moon run examples/impact_sdk --target js --release --deny-warn
 node scripts/verify_cli.mjs
+node scripts/coverage.mjs
 node scripts/verify_readme.mjs
 node scripts/verify_gitignore.mjs
 node _build/js/release/build/dev/git_parity/git_parity.js 20261218
 node _build/js/release/build/dev/git_parity/git_parity.js 42
 node _build/js/release/build/dev/git_parity/git_parity.js 314159
 ```
+
+在 Git 检出目录运行 `node scripts/coverage.mjs`，脚本会在临时目录单独运行 JS 单测，汇总核心库、CLI 和全仓的行覆盖率并清理临时目录。核心库低于 94% 时退出码为 1。CI 将汇总和逐文件明细写入 GitHub Actions 的任务摘要。独立 CLI 进程的验证结果单列，统计方法见[验收说明](docs/acceptance.md#覆盖率如何解读)。
 
 批量筛选在同一批次内复用父目录的剪枝判定。可用两个版本的 JS 构建产物运行 `node scripts/benchmark_filter.mjs <before.js> <after.js>`。命令先用 MoonBit 工具链构建基准驱动，然后在两组真实临时目录中验证输出一致性并测量耗时和峰值内存。
 

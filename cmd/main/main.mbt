@@ -137,7 +137,17 @@ fn valid_ignore_name(name : String) -> Bool {
 }
 
 ///|
-fn run_filter(args : Array[String]) -> Int32 {
+priv struct FilterArgs {
+  dir : String
+  ignore_name : String
+  rules_override : String
+  options : @sieve.EvalOptions
+  show_ignored : Bool
+  as_json : Bool
+}
+
+///|
+fn parse_filter(args : Array[String]) -> Result[FilterArgs, String] {
   let mut dir = ""
   let mut ignore_name = ".gitignore"
   let mut rules_override = ""
@@ -151,10 +161,9 @@ fn run_filter(args : Array[String]) -> Int32 {
     let a = args[i]
     if a == "--ignore-name" && has_option_value(args, i) {
       if !valid_ignore_name(args[i + 1]) {
-        host_write_stderr(
+        return Err(
           "--ignore-name expects a file name, not a path or reserved directory",
         )
-        return 1
       }
       ignore_name = args[i + 1]
       i = i + 2
@@ -177,16 +186,27 @@ fn run_filter(args : Array[String]) -> Int32 {
       dir = a
       i = i + 1
     } else {
-      host_write_stderr("unknown or incomplete option: " + a)
-      return 1
+      return Err("unknown or incomplete option: " + a)
     }
   }
   if dir == "" {
-    host_write_stderr("filter requires <dir>")
-    return 1
+    return Err("filter requires <dir>")
   }
 
   let options = cli_eval_options(flat, case_insensitive)
+  Ok({ dir, ignore_name, rules_override, options, show_ignored, as_json, })
+}
+
+///|
+fn run_filter(args : Array[String]) -> Int32 {
+  let { dir, ignore_name, rules_override, options, show_ignored, as_json, } = match
+    parse_filter(args) {
+    Err(error) => {
+      host_write_stderr(error)
+      return 1
+    }
+    Ok(parsed) => parsed
+  }
   with_report_spool("filter", spool => {
     match scan_filter_rules(spool, dir, ignore_name, rules_override, options) {
       Err(error) => {
@@ -202,7 +222,7 @@ fn run_filter(args : Array[String]) -> Int32 {
 }
 
 ///|
-fn run_explain(args : Array[String]) -> Int32 {
+fn prepare_explain(args : Array[String]) -> Result[String, String] {
   let mut dir = ""
   let mut target_path = ""
   let mut is_dir = false
@@ -220,10 +240,9 @@ fn run_explain(args : Array[String]) -> Int32 {
       i = i + 1
     } else if a == "--ignore-name" && has_option_value(args, i) {
       if !valid_ignore_name(args[i + 1]) {
-        host_write_stderr(
+        return Err(
           "--ignore-name expects a file name, not a path or reserved directory",
         )
-        return 1
       }
       ignore_name = args[i + 1]
       i = i + 2
@@ -246,13 +265,11 @@ fn run_explain(args : Array[String]) -> Int32 {
       target_path = a
       i = i + 1
     } else {
-      host_write_stderr("unknown or incomplete option: " + a)
-      return 1
+      return Err("unknown or incomplete option: " + a)
     }
   }
   if dir == "" || target_path == "" {
-    host_write_stderr("explain requires <dir> <path>")
-    return 1
+    return Err("explain requires <dir> <path>")
   }
 
   let options = cli_eval_options(flat, case_insensitive)
@@ -273,24 +290,31 @@ fn run_explain(args : Array[String]) -> Int32 {
     explain_directory(dir, ignore_name, target_path, is_dir~, options~)
   }
 
-  match detail {
-    Err(e) => {
-      host_write_stderr(e)
+  detail.map(value => {
+    if as_json {
+      value.to_json_string()
+    } else {
+      value.to_text()
+    }
+  })
+}
+
+///|
+fn run_explain(args : Array[String]) -> Int32 {
+  match prepare_explain(args) {
+    Err(error) => {
+      host_write_stderr(error)
       1
     }
-    Ok(detail) => {
-      if as_json {
-        println(detail.to_json_string())
-      } else {
-        println(detail.to_text())
-      }
+    Ok(output) => {
+      println(output)
       0
     }
   }
 }
 
 ///|
-fn run_audit(args : Array[String]) -> Int32 {
+fn prepare_audit(args : Array[String]) -> Result[(Iter[String], Bool), String] {
   let targets : Array[String] = []
   let mut ignore_name = ".gitignore"
   let mut flat = false
@@ -304,10 +328,9 @@ fn run_audit(args : Array[String]) -> Int32 {
     let a = args[i]
     if a == "--ignore-name" && has_option_value(args, i) {
       if !valid_ignore_name(args[i + 1]) {
-        host_write_stderr(
+        return Err(
           "--ignore-name expects a file name, not a path or reserved directory",
         )
-        return 1
       }
       ignore_name = args[i + 1]
       i = i + 2
@@ -330,13 +353,11 @@ fn run_audit(args : Array[String]) -> Int32 {
       targets.push(a)
       i = i + 1
     } else {
-      host_write_stderr("unknown or incomplete option: " + a)
-      return 1
+      return Err("unknown or incomplete option: " + a)
     }
   }
   if targets.is_empty() {
-    host_write_stderr("audit requires at least one rule file or directory")
-    return 1
+    return Err("audit requires at least one rule file or directory")
   }
 
   let options = cli_eval_options(flat, case_insensitive)
@@ -344,10 +365,7 @@ fn run_audit(args : Array[String]) -> Int32 {
     let projects = []
     for target in targets {
       match audit_targets([target], ignore_name, options) {
-        Err(error) => {
-          host_write_stderr(target + ": " + error)
-          return 1
-        }
+        Err(error) => return Err(target + ": " + error)
         Ok(report) => projects.push((target, report))
       }
     }
@@ -363,10 +381,7 @@ fn run_audit(args : Array[String]) -> Int32 {
   } else {
     let report = match audit_targets(targets, ignore_name, options) {
       Ok(report) => report
-      Err(error) => {
-        host_write_stderr(error)
-        return 1
-      }
+      Err(error) => return Err(error)
     }
     (
       if as_json {
@@ -376,6 +391,18 @@ fn run_audit(args : Array[String]) -> Int32 {
       },
       report.has_errors() || (strict && report.warning_count > 0),
     )
+  }
+  Ok((chunks, failed))
+}
+
+///|
+fn run_audit(args : Array[String]) -> Int32 {
+  let (chunks, failed) = match prepare_audit(args) {
+    Err(error) => {
+      host_write_stderr(error)
+      return 1
+    }
+    Ok(result) => result
   }
   host_write_chunks(() => chunks.next().unwrap_or(""), true, () => (), error => {
     host_set_exit_code(1)
@@ -419,7 +446,18 @@ fn audit_targets(
 }
 
 ///|
-fn run_diff(args : Array[String]) -> Int32 {
+priv struct DiffArgs {
+  dir : String
+  before_file : String
+  after_file : String
+  scope : String?
+  options : @sieve.EvalOptions
+  policy : @sieve.ImpactGuard?
+  as_json : Bool
+}
+
+///|
+fn parse_diff(args : Array[String]) -> Result[DiffArgs, String] {
   let deny_include = []
   let deny_ignore = []
   let mut before_file = ""
@@ -463,15 +501,11 @@ fn run_diff(args : Array[String]) -> Int32 {
       as_json = true
       i = i + 1
     } else {
-      host_write_stderr("unknown or incomplete option: " + a)
-      return 1
+      return Err("unknown or incomplete option: " + a)
     }
   }
   if before_file == "" || after_file == "" || dir == "" {
-    host_write_stderr(
-      "diff requires --before <file> --after <file> --dir <dir>",
-    )
-    return 1
+    return Err("diff requires --before <file> --after <file> --dir <dir>")
   }
 
   let options = cli_eval_options(flat, case_insensitive)
@@ -485,11 +519,21 @@ fn run_diff(args : Array[String]) -> Int32 {
         case_sensitive=options.case_sensitive,
       ) {
       Ok(value) => Some(value)
-      Err(error) => {
-        host_write_stderr("diff: " + error)
-        return 1
-      }
+      Err(error) => return Err("diff: " + error)
     }
+  }
+  Ok({ dir, before_file, after_file, scope, options, policy, as_json, })
+}
+
+///|
+fn run_diff(args : Array[String]) -> Int32 {
+  let { dir, before_file, after_file, scope, options, policy, as_json, } = match
+    parse_diff(args) {
+    Err(error) => {
+      host_write_stderr(error)
+      return 1
+    }
+    Ok(parsed) => parsed
   }
   match scope {
     None =>

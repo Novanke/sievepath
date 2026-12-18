@@ -5,7 +5,17 @@ fn verify_error(message : String) -> Int32 {
 }
 
 ///|
-fn run_verify(args : Array[String]) -> Int32 {
+priv struct VerifyPlan {
+  root : String
+  ignore_name : String
+  rules_override : String
+  options : @sieve.EvalOptions
+  policy : @sieve.ManifestPolicy
+  as_json : Bool
+}
+
+///|
+fn prepare_verify(args : Array[String]) -> Result[VerifyPlan, String] {
   let mut root = ""
   let mut policy_path = ""
   let mut ignore_name = ".gitignore"
@@ -18,13 +28,13 @@ fn run_verify(args : Array[String]) -> Int32 {
   while i < args.length() {
     let option = args[i]
     if seen.contains(option) {
-      return verify_error("duplicate argument: " + option)
+      return Err("duplicate argument: " + option)
     }
     seen[option] = true
     match option {
       "--policy" | "--ignore-name" | "--rules" => {
         if !has_option_value(args, i) {
-          return verify_error("missing value for " + option)
+          return Err("missing value for " + option)
         }
         i += 1
         if option == "--policy" {
@@ -34,7 +44,7 @@ fn run_verify(args : Array[String]) -> Int32 {
         } else {
           ignore_name = args[i]
           if !valid_ignore_name(ignore_name) {
-            return verify_error("--ignore-name expects a file name")
+            return Err("--ignore-name expects a file name")
           }
         }
       }
@@ -43,7 +53,7 @@ fn run_verify(args : Array[String]) -> Int32 {
       "--json" => as_json = true
       _ => {
         if root != "" || option == "" || option.has_prefix("-") {
-          return verify_error("unexpected argument: " + option)
+          return Err("unexpected argument: " + option)
         }
         root = option
       }
@@ -51,20 +61,30 @@ fn run_verify(args : Array[String]) -> Int32 {
     i += 1
   }
   if policy_path == "" {
-    return verify_error("expected --policy <file.json>")
+    return Err("expected --policy <file.json>")
   }
   if seen.contains("--ignore-name") && rules_override != "" {
-    return verify_error("--rules and --ignore-name are mutually exclusive")
+    return Err("--rules and --ignore-name are mutually exclusive")
   }
   if root == "" {
     root = "."
   }
   let policy = match
     read_text_file(policy_path).bind(@sieve.ManifestPolicy::from_json_string) {
-    Err(error) => return verify_error(policy_path + ": " + error)
+    Err(error) => return Err(policy_path + ": " + error)
     Ok(value) => value
   }
   let options = cli_eval_options(flat, insensitive)
+  Ok({ root, ignore_name, rules_override, options, policy, as_json, })
+}
+
+///|
+fn run_verify(args : Array[String]) -> Int32 {
+  let { root, ignore_name, rules_override, options, policy, as_json, } = match
+    prepare_verify(args) {
+    Err(error) => return verify_error(error)
+    Ok(plan) => plan
+  }
   with_report_spool("verify", spool => {
     let rules = match
       scan_filter_rules(spool, root, ignore_name, rules_override, options) {

@@ -570,7 +570,7 @@ try {
   // 36. Cross the 512-entry batch and 64 KiB spool boundaries with multibyte paths.
   const many = path.join(tmpRoot, "manifest-many");
   const manyPolicy = writeFile("many.json", '{"required":["/验收-终点"],"forbidden":["*.key"]}');
-  for (let i = 0; i < 1024; i++) writeFile("manifest-many/样本-文件-" + String(i).padStart(4, "0") + "-密钥-文件.key", "");
+  for (let i = 0; i < 1024; i++) writeFile("manifest-many/样本-文件-" + "a".repeat(32) + String(i).padStart(4, "0") + "-密钥-文件.key", "");
   writeFile("manifest-many/验收-终点", "");
   const largeManifest = JSON.parse(checkManifest(["verify", many, "--policy", manyPolicy, "--json"], 2));
   assert.equal(largeManifest.included_files, 1025);
@@ -607,7 +607,39 @@ try {
     args: batchArgs, files: [mixed], faults: { [mixed]: 2 },
   });
   assertReadFailure(lateFailure, mixed, /rule read fault/);
-  console.log("CLI verification passed (38 end-to-end scenarios).");
+  // 39. A failed sink overrides successful and policy/strict exit codes.
+  const sinkFault = writeFile("sink-fault.cjs", `
+    process.stdout.write = () => {
+      setImmediate(() => process.stdout.emit("error", new Error("sink closed")));
+      return false;
+    };
+  `);
+  for (const args of [
+    ["filter", large, "--json"], ["audit", warningDir, "--strict", "--json"],
+    ["diff", "--dir", repoDir, "--before", beforeFile, "--after", afterFile],
+    ["verify", many, "--policy", manyPolicy, "--json"],
+  ]) {
+    const fault = runCli(args, scratchEnv, ["--require", sinkFault]);
+    assert.equal(fault.status, 1, fault.stderr);
+    assert.equal(fault.stdout, "");
+    assert.equal(fault.stderr, args[0] + ": sink closed\n");
+    assert.deepEqual(fs.readdirSync(scratch), []);
+  }
+
+  // 40. A failed disk spill must not publish an incomplete manifest.
+  const spillFault = writeFile("spill-fault.cjs", `
+    const fs = require("node:fs"), write = fs.writeFileSync;
+    fs.writeFileSync = (fd, ...args) => {
+      if (typeof fd === "number") throw new Error("spool full");
+      return write(fd, ...args);
+    };
+  `);
+  const spill = runCli(["verify", many, "--policy", manyPolicy, "--json"], scratchEnv, ["--require", spillFault]);
+  assert.equal(spill.status, 1, spill.stderr);
+  assert.equal(spill.stdout, "");
+  assert.equal(spill.stderr, "verify: spool full\n");
+  assert.deepEqual(fs.readdirSync(scratch), []);
+  console.log("CLI verification passed (40 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });
