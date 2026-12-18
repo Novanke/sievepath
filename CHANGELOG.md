@@ -1,0 +1,32 @@
+# SievePath 更新记录
+
+按用户可见的变化整理。各阶段链接指向对应的源码差异。完整历史见 [v0.1.30 提交记录](https://github.com/Novanke/sievepath/commits/v0.1.30/)。
+
+## [0.1.30](https://github.com/Novanke/sievepath/compare/v0.1.29...v0.1.30) · 2026-12-15
+
+- CLI 在输出前拒绝含非法 UTF-8 或 NUL 的规则文件。分块读取时允许合法字符跨块，也保留合法编码的替换字符 U+FFFD。
+- 修正重复规则的删除建议。`*.log`、`!keep.log`、`*.log` 依次出现时，末条会覆盖中间的反选。审计提示保留末条，以免清理后意外纳入 `keep.log`。
+
+[复现实测](docs/acceptance.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath@0.1.30)
+
+## [0.1.23–0.1.29](https://github.com/Novanke/sievepath/compare/v0.1.22...v0.1.29)
+
+- 对齐 Git 独立多星号路径段、字符类和制表符的处理，保留通用 Glob 的匹配语义。
+- 增加通配目录下的不可达反选诊断和多项目独立审计。修正字符范围与字面连字符的区分。
+- 增加 RuleCache 以复用未修改的规则文件，提供独立快照。ImpactGuard 可在 CI 中检测关键路径意外纳入或排除，并检查无效路径。
+
+## [0.1.15–0.1.22](https://github.com/Novanke/sievepath/compare/v0.1.14...v0.1.22)
+
+- Diff 支持在原有规则树中替换指定作用域的规则，分批计算新旧结果。
+- 单路径 Explain 缩小保留的规则集合。Audit 按作用域、模式和目录筛选候选，分块写出大型诊断报告。
+- 补充 CLI 缺失参数检查及 README 可执行示例验证。
+
+## [0.1.7–0.1.14](https://github.com/Novanke/sievepath/compare/v0.1.6...v0.1.14)
+
+- 批量筛选复用父目录判定，分批求值并写出结果，减少大目录和稀疏目录的暂存开销。
+- Explain 跳过无关路径的缓存，按作用域编译规则，逐文件、分块读取 UTF-8 文本。
+
+## [0.1.0–0.1.6](https://github.com/Novanke/sievepath/compare/v0.1.0...v0.1.6)
+
+- [初版](https://github.com/Novanke/sievepath/tree/v0.1.0)提供滚动动态规划匹配、多级求值、父目录剪枝、决策解释、静态审计、影响对比、离线 CLI 和三个 SDK 示例。
+- 0.1.1 恢复 Apache-2.0 标准许可全文。后续修正末尾 `/**`、BOM、命名字符类、UTF-8 通配及 POSIX 文件名字面反斜杠的处理。

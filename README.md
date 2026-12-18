@@ -5,6 +5,22 @@
 
 `sievepath` 是一个零第三方依赖的 MoonBit 路径匹配与多层级联忽略规则引擎，支持 **Wasm GC** 与 **JavaScript** 双后端，并提供开箱即用的离线命令行工具。
 
+[验收与复现](docs/acceptance.md) · [开发过程与 AI 使用](docs/AI_USAGE.md) · [版本记录](CHANGELOG.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath)
+
+## 快速体验
+
+适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
+
+```sh
+git clone --branch v0.1.30 --depth 1 https://github.com/Novanke/sievepath.git
+cd sievepath
+moon run examples/impact_sdk --target wasm-gc --release --deny-warn
+```
+
+在第一段结果中，`tests/output.snap` 被新增忽略，`dist/manifest.json` 被重新纳入。查看 JSON 中的 `before` 和 `after` 可追溯原因。
+
+## 核心能力
+
 除了基础的 Glob / `.gitignore` 布尔匹配外，`sievepath` 聚焦真实工程中最常遇到的四个痛点：
 1. **杜绝回溯灾难（ReDoS-Free）**：段内通配（`*`, `?`, `[a-z]`, `[!0-9]`）与跨目录通配（`**`）均采用滚动布尔动态规划（Thompson NFA 前沿）实现，最坏时间复杂度严格多项式受控，免疫指数级回溯卡死。
 2. **多层级联作用域与父目录剪枝**。按目录深度合并多份规则文件，默认按下文定义的 Git 忽略规则范围求值。关闭剪枝（`prune_ignored_dirs=false`）后，可以为打包清单启用扁平反选。
@@ -308,6 +324,12 @@ sievepath/
 更多算法设计与语义细节请参见 [docs/architecture.md](docs/architecture.md)。
 
 ---
+
+## 相关工具与实现来源
+
+- 只想判断一个模式能否匹配一条路径，可参考 [justjavac/glob](https://mooncakes.io/docs/justjavac/glob)。需要向匹配器添加忽略规则并查询路径，可参考 [mizchi/bit_ignore](https://mooncakes.io/docs/mizchi/bit_ignore)。
+- SievePath 侧重把筛选决定解释给维护者。比如打包时少了清单文件，可用 Explain 找到阻断反选的父目录，用 Audit 找出同类规则，再用 Diff 检查改动波及哪些文件。ImpactGuard 可把关键路径约束放进 CI，RuleCache 可在编辑规则时复用未修改文件的编译结果。
+- SievePath 使用 MoonBit 独立实现匹配与审计，未移植上述项目，也未将它们作为依赖。以 [Git 2.54.0 手册](https://git-scm.com/docs/gitignore/2.54.0) 为语义基准，用 Git 命令做差异测试。匹配时无需启动 Git，兼容边界见[验证说明](#git-兼容范围与验证)。
 
 ## 开源许可证
 

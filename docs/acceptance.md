@@ -1,0 +1,52 @@
+# SievePath 0.1.30 验收与复现
+
+验证基线为 [v0.1.30 · 53856ef](https://github.com/Novanke/sievepath/tree/v0.1.30)，对应 [Mooncakes 0.1.30](https://mooncakes.io/docs/Novanke/sievepath@0.1.30)。本页记录该版本的实测结果，后补的说明文档在主分支上。
+
+## 先看一次发布检查
+
+准备 MoonBit（moonc ≥ 1.0.0-rc1）、Node.js ≥ 22.16 和 Git。已在源码根目录时只需执行最后一行。
+
+```sh
+git clone --branch v0.1.30 https://github.com/Novanke/sievepath.git
+cd sievepath
+moon run examples/impact_sdk --target wasm-gc --release --deny-warn
+```
+
+查看第一段输出 `Git Pruning Rule Impact`。六条路径中，`tests/output.snap` 新增忽略，`dist/manifest.json` 重新纳入，其余四条不变。JSON 的 `before` 和 `after` 给出各自的规则和来源。评审可据此检查一次改动是否意外改变了发布清单。
+
+## 六项证据
+
+| 验收项 | 证据与边界 | 如何核对 |
+| --- | --- | --- |
+| MoonBit 为主 | 标签内有 48 个 MoonBit 源文件，含测试、示例和工具。核心匹配与求值见 [matcher.mbt](../matcher.mbt)、[engine.mbt](../engine.mbt)。[moon.mod](../moon.mod) 无第三方包依赖 | `moon version --all`、`moon check --target js --deny-warn` |
+| 公开与可追踪 | [提交历史](https://github.com/Novanke/sievepath/commits/v0.1.30/)及 [Windows、Ubuntu CI](https://github.com/Novanke/sievepath/actions/runs/49466255211) | 完整克隆后执行 `git log --oneline v0.1.30` |
+| 能够运行 | [安装与完整命令](../README.md#完整验证与复现)、[三个 SDK 示例](../examples)、[CI 配置](../.github/workflows/ci.yml) | 按下表验证，CLI 脚本需先构建 JS |
+| 本期实质工作 | 2026-12-02 至 12-15 共 43 次提交，覆盖匹配、解释、审计、影响分析和缓存。见[版本记录](../CHANGELOG.md) | `git rev-list --count v0.1.30`，安装时在消费工程运行 `moon add Novanke/sievepath@0.1.30` |
+| 开源合规 | [Apache-2.0 全文](../LICENSE)、[实现与参考范围](../README.md#相关工具与实现来源) | `node scripts/verify_readme.mjs` 检查许可证摘要、清单声明及示例 |
+| AI 可解释 | [AI 参与和技术决策](AI_USAGE.md)记录开发分工、错误案例及复核方法 | 运行下文 Git 对照，结合 [audit_test.mbt](../audit_test.mbt) 检查规则顺序 |
+
+## 2026-12-18 本地复测
+
+Windows，moon 0.1.20261126，moonc 1.0.0-rc1+3c0520448，Node.js 24.21.0，Git 2.54.0.windows.1。文件数可在标签检出目录用 PowerShell 执行 `(git ls-files '*.mbt').Count`。
+
+| 检查 | 复现方式 | 结果 |
+| --- | --- | --- |
+| 格式、接口 | `moon fmt --check`、`moon info`、`git diff --exit-code -- '*.mbti'` | 无接口差异 |
+| 检查、测试、构建 | 按 [README 命令组](../README.md#完整验证与复现) 分别运行 check、test 和 release build，开启 `--deny-warn` | Wasm GC 86/86，JS 91/91，构建通过 |
+| 示例 | 将上方命令的示例分别换成 `filter_sdk`、`audit_sdk`、`impact_sdk`，目标分别选 `wasm-gc` 和 `js` | 六次运行通过。审计样例刻意包含一条错误和两条警告 |
+| CLI 与文档 | `node scripts/verify_cli.mjs`、`node scripts/verify_readme.mjs` | 32 个端到端场景通过，README 示例及许可校验通过 |
+| Git 对照 | `node scripts/verify_gitignore.mjs` | 22 个场景、112 条路径通过。平台相关用例数可能不同 |
+
+## 覆盖率如何解读
+
+在单独的干净检出目录中运行，避免旧版构建的跟踪文件干扰统计。
+
+```sh
+moon test --target js --enable-coverage
+moon coverage report -f summary -p Novanke/sievepath
+moon coverage report -f summary
+```
+
+- 根包为 **1,695 / 1,798（94.3%）**，涵盖匹配、审计、影响分析等核心逻辑。
+- 全仓为 **1,766 / 3,215（54.9%）**，分母还包含 CLI、示例与性能驱动。这次单测没有运行示例和基准程序。
+- CLI 端到端检查另起 Node.js 进程，验证输出、退出码和异常处理。这些结果独立列示，未并入上述 JS 单测统计。
