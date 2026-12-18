@@ -1,0 +1,52 @@
+name: Git 忽略判定差异
+description: 同一路径在 Git 和 SievePath 下的保留或忽略结果不同
+title: "[Git] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索[已有问题](https://github.com/Novanke/sievepath/issues)。这是公开表单，请使用虚构文件名，移除令牌、个人路径及内部数据。
+  - type: input
+    id: environment
+    attributes:
+      label: 版本和平台
+      description: 填写 SievePath 版本或提交、Git 版本及操作系统。
+      placeholder: "SievePath 0.1.34 / Git 2.54.0 / Windows"
+    validations:
+      required: true
+  - type: textarea
+    id: fixture
+    attributes:
+      label: 最小目录和规则原文
+      description: 标出规则文件相对位置、规则顺序和目标类型。保留转义和空格，涉及编码时注明 BOM 或换行形式。
+      placeholder: |
+        .gitignore
+          dist/**
+          !dist/keep.wasm
+        dist/keep.wasm (file)
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: git-result
+    attributes:
+      label: Git 判定及命令
+      description: |
+        请提供 git check-ignore --no-index -q -- 目标路径 的退出码，0 表示忽略，1 表示保留。可附 -v 的规则来源和 core.ignoreCase 设置。
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: sieve-result
+    attributes:
+      label: SievePath 判定及调用方式
+      description: 粘贴 CLI 命令或最小 SDK 调用和实际结果。标明 --flat、--case-insensitive 等选项，可附精简的 explain 输出。
+      render: text
+    validations:
+      required: true
+  - type: input
+    id: seed
+    attributes:
+      label: 生成器种子与失败模式
+      description: 仅在使用固定种子对照工具时填写。
+      placeholder: "seed=42, core.ignoreCase=true"

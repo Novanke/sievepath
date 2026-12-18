@@ -1,0 +1,30 @@
+name: 功能建议
+description: 描述一个现有路径筛选、诊断或发布检查流程难以完成的任务
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索[已有问题](https://github.com/Novanke/sievepath/issues)。这是公开表单，请使用虚构文件名，移除令牌、个人路径及内部数据。
+  - type: textarea
+    id: problem
+    attributes:
+      label: 使用场景与困难
+      description: 你希望完成什么任务？现有命令或 SDK 在哪一步无法满足需求？
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: 示例输入与预期结果
+      description: 给出最小目录、规则或调用示例，说明怎样判断功能已满足需求。
+      placeholder: |
+        策略要求 /LICENSE，文件存在但被规则排除。
+        希望能看到排除它的规则文件和行号。
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: 现有替代方式和兼容性
+      description: 如果已有临时做法，请说明其成本，以及需要保留的命令、JSON 字段或退出码。

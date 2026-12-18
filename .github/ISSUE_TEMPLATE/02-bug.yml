@@ -1,0 +1,51 @@
+name: 运行故障或文档问题
+description: 报告 SDK、CLI、性能、安装或使用说明问题
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先搜索[已有问题](https://github.com/Novanke/sievepath/issues)。这是公开表单，请使用虚构文件名，移除令牌、个人路径及内部数据。
+  - type: dropdown
+    id: area
+    attributes:
+      label: 受影响的入口
+      options:
+        - MoonBit SDK
+        - CLI filter 或 explain
+        - CLI audit
+        - CLI diff 或变更保护
+        - CLI verify
+        - 安装、构建或 CI
+        - 文档与示例
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: 版本与运行环境
+      description: 说明 SievePath 版本或提交、系统、后端和相关工具版本。文档问题可填写页面链接。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 最小复现步骤
+      description: 请提供可复制的命令或 SDK 代码和精简输入。性能问题请注明目录数、文件数、规则规模和测量方法。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+      description: 哪个结果或文档说明符合你的预期？
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: CLI 问题请尽量分列标准输出、标准错误和退出码。写入故障可补充是否使用管道以及是否有暂存残留。
+    validations:
+      required: true

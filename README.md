@@ -7,6 +7,8 @@
 
 [验收与复现](docs/acceptance.md) · [开发过程与 AI 使用](docs/AI_USAGE.md) · [版本记录](CHANGELOG.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath)
 
+[贡献指南](CONTRIBUTING.md) · [开发路线图](ROADMAP.md) · [反馈问题或建议](https://github.com/Novanke/sievepath/issues/new/choose)
+
 发布前检查必需文件和禁止文件，请直接看 [verify 用法](#发布清单检查)。
 
 ## 快速体验
