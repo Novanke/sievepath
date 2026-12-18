@@ -212,7 +212,12 @@ pub fn RuleSet::audit(self : RuleSet) -> AuditReport {
     self.rules,
     self.options.case_sensitive,
   )
-  let index = AuditIndex::build(self.rules, scope_ids, scopes)
+  let index = AuditIndex::build(
+    self.rules,
+    scope_ids,
+    scopes,
+    gitignore=self.options.prune_ignored_dirs,
+  )
   let blockers : Map[Int32, RuleSource?] = Map([])
   for i = 0; i < n; i = i + 1 {
     let rule = self.rules[i]

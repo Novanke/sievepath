@@ -15,6 +15,7 @@ fn match_char_class(
   items : Array[CharClassItem],
   ch : Char,
   case_sensitive : Bool,
+  gitignore~ : Bool,
 ) -> Bool {
   let mut matched = false
   let ch_code = ch.to_int()
@@ -22,11 +23,19 @@ fn match_char_class(
   let ch_hi = to_ascii_upper(ch).to_int()
   for item in items {
     match item {
-      Single(target) =>
-        if chars_equal(ch, target, case_sensitive) {
+      Single(target) => {
+        // Git folds the input byte before entering a bracket expression.
+        // Singletons stay literal. Ranges below still test both cases.
+        let hit = if gitignore && !case_sensitive {
+          fold_ascii_char(ch) == target
+        } else {
+          chars_equal(ch, target, case_sensitive)
+        }
+        if hit {
           matched = true
           break
         }
+      }
       Range(start, end) => {
         let lo = start.to_int()
         let hi = end.to_int()
@@ -149,7 +158,7 @@ fn match_segment_in_mode(
             next[j + 1] = true
           }
         CharClass(negated, items) =>
-          if match_char_class(negated, items, c, case_sensitive) {
+          if match_char_class(negated, items, c, case_sensitive, gitignore~) {
             next[j + 1] = true
           }
       }
@@ -247,6 +256,11 @@ fn CompiledRule::match_relative(
   case_sensitive~ : Bool,
   gitignore~ : Bool,
 ) -> Bool {
+  // In Git's folded mode an escaped uppercase literal is compared
+  // verbatim to an already lowercased byte and can never match.
+  if gitignore && !case_sensitive && self.escaped_upper {
+    return false
+  }
   if self.dir_only && !is_dir {
     return false
   }

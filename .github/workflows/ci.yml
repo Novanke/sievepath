@@ -85,3 +85,9 @@ jobs:
         run: node scripts/verify_readme.mjs
       - name: Compare default ignore decisions with Git
         run: node scripts/verify_gitignore.mjs
+      - name: Compare seeded trees with Git in both case modes
+        shell: bash
+        run: |
+          for seed in 20261218 42 314159; do
+            node _build/js/release/build/dev/git_parity/git_parity.js "$seed"
+          done

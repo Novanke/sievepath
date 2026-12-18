@@ -70,6 +70,7 @@ pub struct CompiledRule {
   segments : Array[PatternSegment]
   has_backslash_hint : Bool
   priv git_byte_segments : Array[PatternSegment]?
+  priv escaped_upper : Bool
 }
 
 ///|
@@ -182,7 +183,8 @@ fn scan_segment_atoms(
   end : Int32,
   output : Array[SegmentAtom]?,
   gitignore~ : Bool,
-) -> Result[(Bool, Bool), PatternError] {
+) -> Result[(Bool, Bool, Bool), PatternError] {
+  let mut escaped_upper = false
   let mut has_bs_hint = false
   let mut has_posix_class = false
   let mut i = start
@@ -193,6 +195,9 @@ fn scan_segment_atoms(
         return Err(TrailingEscape(i))
       }
       let next = chars[i + 1]
+      if gitignore && next >= 'A' && next <= 'Z' {
+        escaped_upper = true
+      }
       if !is_glob_escapable(next) {
         has_bs_hint = true
       }
@@ -331,7 +336,7 @@ fn scan_segment_atoms(
       i = i + 1
     }
   }
-  Ok((has_bs_hint, has_posix_class))
+  Ok((has_bs_hint, has_posix_class, escaped_upper))
 }
 
 ///|
@@ -444,7 +449,12 @@ fn compile_rule_line(
   scope_segments : Array[String],
   gitignore~ : Bool,
 ) -> ParsedLine {
-  let pattern = { segments: [], posix_segments: Map([]), has_bs_hint: false, }
+  let pattern = {
+    segments: [],
+    posix_segments: Map([]),
+    has_bs_hint: false,
+    escaped_upper: false,
+  }
   match scan_rule_line(raw_line[:], Some(pattern), gitignore~) {
     Ok(BlankSyntax) => Blank
     Ok(CommentSyntax) => Comment
@@ -465,6 +475,7 @@ fn compile_rule_line(
         segments: pattern.segments,
         has_backslash_hint: pattern.has_bs_hint,
         git_byte_segments: None,
+        escaped_upper: pattern.escaped_upper,
       })
     Err(error) => Invalid(source, error)
   }
@@ -475,6 +486,7 @@ priv struct PatternOutput {
   segments : Array[PatternSegment]
   posix_segments : Map[Int32, String]
   mut has_bs_hint : Bool
+  mut escaped_upper : Bool
 }
 
 ///|
@@ -661,9 +673,10 @@ fn scan_rule_line(
       let atoms = if output is Some(_) { Some([]) } else { None }
       match scan_segment_atoms(chars, s, e, atoms, gitignore~) {
         Err(err) => return Err(err)
-        Ok((bs_hint, has_posix_class)) =>
+        Ok((bs_hint, has_posix_class, escaped_upper)) =>
           if output is Some(pattern) && atoms is Some(items) {
             pattern.has_bs_hint = pattern.has_bs_hint || bs_hint
+            pattern.escaped_upper = pattern.escaped_upper || escaped_upper
             if has_posix_class {
               // Keep the named spelling instead of displaying expanded control bytes.
               pattern.posix_segments[pattern.segments.length()] = String::from_array(

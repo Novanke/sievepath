@@ -115,7 +115,10 @@ fn AuditIndex::index_scope_coverage(
 /// Rendered patterns lose escapes inside classes. Supplement the existing
 /// text key with atom boundaries and class item types, without changing JSON.
 /// Keep mixed range endpoints exact: folding [A-z] to [a-z] loses punctuation.
-fn audit_class_shape(rule : CompiledRule) -> String {
+fn audit_class_shape(rule : CompiledRule, git_fold : Bool) -> String {
+  if git_fold && rule.escaped_upper {
+    return "escaped-upper"
+  }
   if !rule.normalized_pattern.contains("[") {
     return ""
   }
@@ -134,7 +137,12 @@ fn audit_class_shape(rule : CompiledRule) -> String {
               shape.write_char(if negated { '!' } else { '[' })
               for item in items {
                 match item {
-                  Single(_) => shape.write_char('S')
+                  Single(c) => {
+                    shape.write_char('S')
+                    if git_fold {
+                      shape.write_char(c)
+                    }
+                  }
                   Range(lo, hi) =>
                     if (lo >= 'A' && hi <= 'Z') || (lo >= 'a' && hi <= 'z') {
                       shape.write_char('R')
@@ -226,6 +234,7 @@ fn AuditIndex::index_scope_patterns(
   rules : Array[CompiledRule],
   scope_rules : Array[Int32],
   case_sensitive : Bool,
+  gitignore~ : Bool,
 ) -> Unit {
   let empty : AuditCandidates = { nearest: -1, distinct: -1, }
   let absent : AuditSuccessors = { any: empty, non_directory: empty, }
@@ -236,7 +245,7 @@ fn AuditIndex::index_scope_patterns(
     let i = scope_rules[offset]
     let rule = rules[i]
     // Reverse order assigns the immediate predecessor of each exact pattern.
-    let shape = audit_class_shape(rule)
+    let shape = audit_class_shape(rule, gitignore && !case_sensitive)
     let exact = (rule.normalized_pattern, rule.dir_only, shape)
     if next_exact.get(exact) is Some(later) &&
       rules[later].action == rule.action {
@@ -274,6 +283,7 @@ fn AuditIndex::build(
   rules : Array[CompiledRule],
   scope_ids : FixedArray[Int32],
   scopes : AuditScopes,
+  gitignore~ : Bool,
 ) -> AuditIndex {
   let n = rules.length()
   let index : AuditIndex = {
@@ -284,7 +294,12 @@ fn AuditIndex::build(
   }
   index.index_scope_coverage(rules, scope_ids, scopes.parents)
   for scope_rules in scopes.groups {
-    index.index_scope_patterns(rules, scope_rules, scopes.case_sensitive)
+    index.index_scope_patterns(
+      rules,
+      scope_rules,
+      scopes.case_sensitive,
+      gitignore~,
+    )
   }
   index
 }

@@ -1,0 +1,10 @@
+import {
+  "moonbitlang/core/json",
+  "Novanke/sievepath" @sieve,
+}
+
+options(
+  supported_targets: "js",
+)
+
+pkgtype(kind: "executable")

@@ -19,6 +19,16 @@ const distFiles = [
 
 const cases = [
   {
+    name: "folded candidates retain literal bracket members and escaped uppercase bytes",
+    fold: true,
+    rules: {
+      ".gitignore": "one/[A].txt\ntwo/[!A].txt\nthree/\\A.txt\nfour/[A-Z].txt\nfive/[A]/\n*.log\n",
+      "five/a/.gitignore": "![a].log\n",
+    },
+    files: ["one/a.txt", "one/sub.txt", "two/A.txt", "three/a.txt", "four/a.txt", "five/a/A.log"],
+    kept: ["one/a.txt", "one/sub.txt", "three/a.txt", "five/a/A.log"],
+  },
+  {
     name: "later duplicate reinstates ignore after a narrower exception",
     rules: { ".gitignore": "*.log\n!keep.log\n*.log\n" },
     files: ["keep.log", "sub/keep.log", "other.log", "main.mbt"],
@@ -242,8 +252,9 @@ try {
     }
     for (const file of fixture.files) write(root, file, "fixture\n");
 
+    const flags = fixture.fold ? ["--case-insensitive"] : [];
     const result = JSON.parse(
-      run(process.execPath, [cli, "filter", root, "--json"]).stdout,
+      run(process.execPath, [cli, "filter", root, "--json", ...flags]).stdout,
     );
     const included = new Set(result.included.map((entry) => entry.path));
     const ignored = new Set(result.ignored.map((entry) => entry.path));
@@ -254,7 +265,7 @@ try {
         [
           "-C", root,
           "-c", `core.excludesFile=${emptyExcludes}`,
-          "-c", "core.ignoreCase=false",
+          "-c", "core.ignoreCase=" + Boolean(fixture.fold),
           "check-ignore", "--no-index", "--quiet", "--", file,
         ],
         [0, 1],
@@ -265,7 +276,7 @@ try {
       assert.equal(included.has(file), gitKeeps, `Filter differs from Git for ${description}`);
       assert.equal(ignored.has(file), !gitKeeps, `Missing ignored entry for ${description}`);
       const explanation = JSON.parse(
-        run(process.execPath, [cli, "explain", root, file, "--json"]).stdout,
+        run(process.execPath, [cli, "explain", root, file, "--json", ...flags]).stdout,
       );
       assert.equal(
         explanation.decision.verdict,

@@ -14,7 +14,7 @@
 适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
 
 ```sh
-git clone --branch v0.1.31 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.32 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 ```
@@ -41,12 +41,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.31`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.32`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.31
+moon add Novanke/sievepath@0.1.32
 mkdir app
 ```
 
@@ -113,7 +113,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.31 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.32 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -257,7 +257,17 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --before examp
 
 默认 Git 模式下，字符类中的斜杠也会把规则限定到当前作用域，例如 `[!/]*.txt` 只匹配本层的文本文件。只有制表符的行是有效规则，会占用一个全局编号，后续规则编号可能与 0.1.28 不同。通用 Glob 和扁平模式保留原有处理。
 
-验证终点是对同一路径的「保留或忽略」结果。对照脚本使用 `git check-ignore --no-index`，在区分大小写的模式下比较 CLI `filter` 和 `explain` 的结果。Windows 验证 22 个真实目录场景、112 条路径，Ubuntu 另验证含字面制表符和反斜杠的文件名及规则作用域，合计 25 个场景、128 条路径。CI 日志记录运行器的 Git 版本。
+验证终点是对同一路径的「保留或忽略」结果。[固定用例](scripts/verify_gitignore.mjs)使用 `git check-ignore --no-index` 对照 CLI `filter` 和 `explain`，包括忽略大小写的回归用例。Windows 有 23 个场景、118 条路径，Ubuntu 另含字面制表符和反斜杠等场景，合计 26 个场景、134 条路径。CI 日志记录运行器的 Git 版本。
+
+在 Git 模式开启 `--case-insensitive` 时，单独列出的字符与范围有区别。例如 `[A].txt` 不忽略 `a.txt` 或 `A.txt`，`[!A].txt` 会忽略两者。要匹配这两个名字，可以用 `a.txt` 或 `[a].txt`。普通字母、范围 `[A-Z]` 和 POSIX 类保持各自的匹配语义。反斜杠转义的大写字母也按字面与折叠后的输入比较。大小写折叠只针对 ASCII。通用 Glob、扁平模式和清单策略模式不采用这一 Git 特例。
+
+[固定种子生成器](dev/git_parity)用 MoonBit 生成多级目录、规则和文件，在临时 Git 仓库中分别设置 `core.ignoreCase=false` 和 `true`。每个种子创建 48 个独立作用域、144 份规则文件和 1,344 个候选文件。程序批量查询 Git，逐路径核对 CLI 筛选和 SDK 裁定，再比对完整求值与单路径解释。失败时打印种子、模式、路径和对应的规则文本，退出时清理临时目录。构建 JS 后，可在仓库根目录单独重放：
+
+```sh
+node _build/js/release/build/dev/git_parity/git_parity.js 20261218
+```
+
+可用种子为 1 至 2147483646 的整数。CI 还运行 42 和 314159。生成器覆盖受支持的规则组合，不包含所有可能的 Git 模式。比如倒序范围 `[z-a]` 仍按 SievePath 的既有约定报告语法错误，不模拟 Git 对此类输入的容错行为。
 
 默认忽略模式对有效 UTF-8 路径按字节匹配 `?` 和括号表达式。比如 `?.log` 匹配 `a.log`，而 `é.log` 与 `测.log` 分别需要两个和三个问号。通用 `glob_match(...)` 与 `--flat` 仍按 Unicode 标量匹配。
 
@@ -306,6 +316,9 @@ moon run examples/impact_sdk --target js --release --deny-warn
 node scripts/verify_cli.mjs
 node scripts/verify_readme.mjs
 node scripts/verify_gitignore.mjs
+node _build/js/release/build/dev/git_parity/git_parity.js 20261218
+node _build/js/release/build/dev/git_parity/git_parity.js 42
+node _build/js/release/build/dev/git_parity/git_parity.js 314159
 ```
 
 批量筛选在同一批次内复用父目录的剪枝判定。可用两个版本的 JS 构建产物运行 `node scripts/benchmark_filter.mjs <before.js> <after.js>`。命令先用 MoonBit 工具链构建基准驱动，然后在两组真实临时目录中验证输出一致性并测量耗时和峰值内存。
@@ -355,6 +368,7 @@ sievepath/
 ├── *_test.mbt             # 覆盖核心功能与边界压力的完整黑盒测试套件
 ├── examples/              # filter_sdk / audit_sdk / impact_sdk 三个双后端可运行示例
 ├── cmd/main/              # 纯 MoonBit Node.js 离线 CLI 工具
+├── dev/git_parity/        # 固定种子生成目录与规则，批量对照真实 Git
 ├── dev/benchmark_filter/  # 真实目录性能与输出对照的 MoonBit 驱动
 ├── scripts/               # CLI 端到端验证和 Git 差异测试
 ├── docs/architecture.md   # 核心算法复杂度与语义边界说明

@@ -32,6 +32,9 @@ fn AuditScopes::child_coverage(
     let reopen : Array[Int32] = []
     for i in self.groups[scope] {
       let rule = rules[i]
+      if !self.case_sensitive && rule.escaped_upper {
+        continue
+      }
       let pattern = rule.segments
       let last = pattern.length() - 1
       let broad = match pattern[last] {
