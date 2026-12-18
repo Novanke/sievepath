@@ -509,7 +509,75 @@ try {
   assert.equal(valid.status, 0, valid.stderr);
   assert.equal(JSON.parse(valid.stdout).decision.verdict, "ignored");
 
-  console.log("CLI verification passed (32 end-to-end scenarios).");
+  // 33. Check final files even when no rule changed, with stable text/JSON evidence.
+  const releaseDir = path.join(tmpRoot, "manifest-root");
+  const releasePolicy = writeFile("policy.json", JSON.stringify({
+    required: ["/LICENSE", "dist/**/*.js", "/README.md"],
+    forbidden: [".env", "*.key", "secrets/**"],
+  }));
+  writeFile("manifest-root/.gitignore", "dist/**\n!dist/main.js\nREADME.md\n*.key\n");
+  writeFile("manifest-root/sub/LICENSE", "");
+  writeFile("manifest-root/dist/main.js", "");
+  writeFile("manifest-root/dist/.env", "");
+  writeFile("manifest-root/README.md", "");
+  writeFile("manifest-root/.env", "");
+  writeFile("manifest-root/secrets/.gitignore", "!*.key\n");
+  writeFile("manifest-root/secrets/sample.key", "");
+  const verifyArgs = ["verify", releaseDir, "--policy", releasePolicy];
+  const checkManifest = (args, status) => {
+    const res = runCli(args, scratchEnv);
+    assert.equal(res.status, status, res.stderr);
+    assert.deepEqual(fs.readdirSync(scratch), []);
+    if (status === 1) {
+      assert.equal(res.stdout, "");
+      assert.match(res.stderr, /verify:/);
+    } else assert.equal(res.stderr, "");
+    return res.stdout;
+  };
+  const actual = JSON.parse(checkManifest([...verifyArgs, "--json"], 2));
+  assert.deepEqual(actual, {
+    passed: false, included_files: 6, ignored_files: 2,
+    missing: ["/LICENSE", "/README.md"], forbidden_count: 3,
+    forbidden: [
+      {path: ".env", pattern: ".env"},
+      {path: "secrets/.gitignore", pattern: "secrets/**"},
+      {path: "secrets/sample.key", pattern: "*.key"},
+    ],
+  });
+  assert.match(checkManifest(verifyArgs, 2), /\[missing\] "\/LICENSE".*\[forbidden\] "\.env"/s);
+
+  // 34. Repair on disk and exercise explicit rules, case folding and pruning.
+  writeFile("manifest-root/license", "");
+  const releaseOverride = writeFile("override.ignore", ".env\nsecrets/\ndist/\n!dist/main.js\n");
+  const fixed = [...verifyArgs, "--rules", releaseOverride, "--case-insensitive", "--json"];
+  assert.deepEqual(JSON.parse(checkManifest(fixed, 2)).missing, ["dist/**/*.js"]);
+  assert.equal(JSON.parse(checkManifest([...fixed, "--flat"], 0)).passed, true);
+  writeFile("manifest-root/.releaseignore", ".env\nsecrets/\n");
+  assert.match(checkManifest([...verifyArgs, "--case-insensitive", "--ignore-name", ".releaseignore"], 0), /^PASS /);
+
+  // 35. Invalid policy, ignore syntax, encoding, arguments and scan failures never publish.
+  const broken = writeFile("broken.ignore", "bad[\n");
+  const typo = writeFile("typo.json", '{"required":["x"],"forbiden":["y"]}');
+  for (const args of [
+    ["verify", releaseDir, "--policy", typo],
+    ["verify", releaseDir, "--policy", invalidFile],
+    ["verify", releaseDir, "--policy", "--json"],
+    ["verify", path.join(tmpRoot, "absent"), "--policy", releasePolicy],
+    [...verifyArgs, "--rules", broken], [...verifyArgs, "--policy", typo],
+    [...fixed, "--ignore-name", ".custom"],
+  ]) checkManifest(args, 1);
+
+  // 36. Cross the 512-entry batch and 64 KiB spool boundaries with multibyte paths.
+  const many = path.join(tmpRoot, "manifest-many");
+  const manyPolicy = writeFile("many.json", '{"required":["/验收-终点"],"forbidden":["*.key"]}');
+  for (let i = 0; i < 1024; i++) writeFile("manifest-many/样本-文件-" + String(i).padStart(4, "0") + "-密钥-文件.key", "");
+  writeFile("manifest-many/验收-终点", "");
+  const largeManifest = JSON.parse(checkManifest(["verify", many, "--policy", manyPolicy, "--json"], 2));
+  assert.equal(largeManifest.included_files, 1025);
+  assert.deepEqual(largeManifest.missing, []);
+  assert.equal(largeManifest.forbidden_count, 1024);
+  assert.deepEqual(largeManifest.forbidden.map(h => h.path), fs.readdirSync(many).sort().filter(n => n.endsWith(".key")));
+  console.log("CLI verification passed (36 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

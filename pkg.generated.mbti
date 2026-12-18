@@ -168,6 +168,14 @@ pub fn FilterReport::json_records(Self) -> (Iter[String], Iter[String], Iter[Str
 pub fn FilterReport::to_json_string(Self) -> String
 
 #derive(Eq, @debug.Debug)
+pub struct ForbiddenFile {
+  path : String
+  pattern : String
+}
+pub fn ForbiddenFile::to_json_string(Self) -> String
+pub fn ForbiddenFile::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub(all) struct ImpactCounts {
   total_entries : Int32
   unchanged_included : Int32
@@ -205,6 +213,33 @@ pub struct ImpactRisk {
 }
 pub fn ImpactRisk::to_json_string(Self) -> String
 pub fn ImpactRisk::to_text(Self) -> String
+
+pub struct ManifestPolicy {
+  // private fields
+}
+pub fn ManifestPolicy::from_json_string(String) -> Result[Self, String]
+pub fn ManifestPolicy::new(required? : Array[String], forbidden? : Array[String]) -> Result[Self, String]
+pub fn ManifestPolicy::verify(Self, RuleSet, Array[PathEntry]) -> Result[ManifestReport, String]
+pub fn ManifestPolicy::verify_batches(Self, RuleSet, Iter[Array[PathEntry]], (ForbiddenFile) -> Unit) -> Result[ManifestSummary, String]
+
+#derive(Eq, @debug.Debug)
+pub struct ManifestReport {
+  summary : ManifestSummary
+  forbidden : Array[ForbiddenFile]
+}
+pub fn ManifestReport::to_json_string(Self) -> String
+pub fn ManifestReport::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct ManifestSummary {
+  included_files : Int32
+  ignored_files : Int32
+  missing : Array[String]
+  forbidden_count : Int32
+}
+pub fn ManifestSummary::json_chunks(Self, Iter[String]) -> Iter[String]
+pub fn ManifestSummary::passed(Self) -> Bool
+pub fn ManifestSummary::to_text(Self) -> String
 
 #derive(Eq, @debug.Debug)
 pub struct NormalizedPath {

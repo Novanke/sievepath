@@ -1,0 +1,4 @@
+{
+  "required": ["/LICENSE", "/README.md", "/moon.mod", "/*.mbt"],
+  "forbidden": [".env", "*.key", "*.pem", "secrets/**"]
+}

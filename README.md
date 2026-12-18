@@ -7,12 +7,14 @@
 
 [验收与复现](docs/acceptance.md) · [开发过程与 AI 使用](docs/AI_USAGE.md) · [版本记录](CHANGELOG.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath)
 
+发布前检查必需文件和禁止文件，请直接看 [verify 用法](#发布清单检查)。
+
 ## 快速体验
 
 适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
 
 ```sh
-git clone --branch v0.1.30 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.31 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 ```
@@ -39,12 +41,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.30`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.31`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.30
+moon add Novanke/sievepath@0.1.31
 mkdir app
 ```
 
@@ -82,10 +84,22 @@ fn main {
   // 对规则集执行静态审计（可直接接入 CI 门禁）
   let audit = rules.audit()
   println(audit.to_text())
+
+  // 3. 即使规则没有变，也要检查实际纳入的文件
+  let policy = @sieve.ManifestPolicy::new(
+    required=["/LICENSE", "dist/*.wasm"],
+    forbidden=[".env", "*.key"],
+  ).unwrap()
+  let report = policy.verify(rules, [
+    @sieve.PathEntry::new("LICENSE"),
+    @sieve.PathEntry::new("dist/keep.wasm"),
+    @sieve.PathEntry::new("app/.env"),
+  ]).unwrap()
+  println(report.to_text())
 }
 ```
 
-在 `sieve_demo` 根目录运行以下命令。两次输出都应包含 `glob hit: true`、`Verdict: ignored` 和 `[error][unreachable_negation]`。示例刻意忽略整个 `dist/`，因此审计会指出子文件反选被父目录阻断，示例程序正常退出。
+在 `sieve_demo` 根目录运行以下命令。两次输出都应包含 `glob hit: true`、`Verdict: ignored` 和 `[error][unreachable_negation]`。示例刻意忽略整个 `dist/`，因此审计会指出子文件反选被父目录阻断，示例程序正常退出。最后的 `FAIL included=2 ignored=1 missing=1 forbidden=1` 表示 `dist/keep.wasm` 没有进入清单，而 `app/.env` 被纳入。
 
 ```sh
 moon run app --target wasm-gc --release --deny-warn
@@ -99,7 +113,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.30 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.31 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -147,6 +161,31 @@ moon build --target js --release --deny-warn
 `explain` 为单个目标生成解释。它按目录扫描顺序分块读取规则文件，在目标的作用域内只保留命中目标或相关祖先的规则，包括解释被阻断反选所需的规则。全局编号仍按作用域顺序和有效规则计数分配。`--rules <file>` 同样支持分块读取。MoonBit 调用方可通过 `explain_from_chunks(...)` 提供已解码的文本块，也可使用 `explain_from_reader(...)` 或 `explain_from_files(...)` 传入完整文件文本。
 
 CLI 读取的规则文件必须是无 NUL 字节的 UTF-8 文本。自 0.1.30 起，四个命令遇到无效编码、末尾截断的字符或 NUL 字节时，会向标准错误输出文件路径和原因，返回 1，不输出部分结果。`explain` 也会校验扫描到但不参与目标匹配的规则文件。合法的 U+FFFD 可正常匹配。若编辑器保存成了 UTF-16，请转换为 UTF-8 后重试。SDK 接收已解码的字符串，由调用方负责文件解码。
+
+### 发布清单检查
+
+`diff` 比较规则变更，`verify` 检查**当前筛选后的文件清单**。即使没有修改规则，也能发现漏发的许可证和误带的私钥文件。先按上文构建 CLI，再在干净的源码根目录执行以下命令，预期退出码为 0。
+
+```sh
+node _build/js/release/build/cmd/main/main.js verify . --policy docs/release-policy.json --json
+```
+
+[示例策略](docs/release-policy.json) 可按项目修改。下例适用于前端发布目录。
+
+```json
+{
+  "required": ["/LICENSE", "/README.md", "dist/**/*.js"],
+  "forbidden": [".env", "*.key", "secrets/**"]
+}
+```
+
+- 每条 `required` 至少匹配一个纳入的普通文件。文件不存在、被忽略或只有同名目录，都不能满足要求。一个文件可以满足多条要求。
+- `forbidden` 检查全部纳入的文件。一个文件命中多条禁止模式时只列第一条，满足必需模式也不能豁免。只有禁止模式时空清单通过，如需防止空发布可加 `"required": ["**"]`。
+- 模式采用与 ImpactGuard 相同的正向通用 Glob。用 `/LICENSE` 或 `./LICENSE` 限定根目录，`LICENSE` 可匹配任意层的同名文件。目录内容写作 `secrets/**`。不接受 `dir/`、反选、未知字段、重复 JSON 键或空策略。策略路径相对于当前工作目录，策略文件放在扫描目录内也按普通文件处理。
+- `verify [dir] --policy <file.json>` 默认扫描当前目录，与 `filter` 共享分层规则和路径语义。支持 `--flat`、`--case-insensitive`、`--ignore-name <name>` 或 `--rules <file>`，后两者互斥。跳过 `.git`、符号链接和特殊条目。只核对路径，不查文件内容，不校验压缩包；请确保打包工具使用同一份筛选规则。
+- 退出码 **0** 通过，**2** 缺失或违规，**1** 表示参数、策略、规则、扫描或读写错误。未指定 `--json` 时输出文本。JSON 的 `missing` 按策略顺序列出未满足的模式，`forbidden` 按扫描顺序给出路径与命中模式。用 `explain` 排查已存在的文件为何没进入清单。
+- CLI 每批最多处理 512 个条目，在系统临时目录暂存路径及违规记录，全部检查完成才开始输出。强制终止可能留下 `sievepath-verify-*`。规则与策略文件读取时仍需放入内存。
+- SDK 见上方最小示例。也可调用 `ManifestPolicy::from_json_string`。大清单可用 `verify_batches(rules, batches, on_forbidden)`，输入迭代结束表示完整扫描完成。调用方应提供无重复的完整路径快照，读取失败时放弃结果。仅在返回 `Ok(summary)` 后使用回调记录，通过 `summary.passed()` 判断是否放行。
 
 ### 常用子命令
 
@@ -309,6 +348,7 @@ sievepath/
 ├── audit.mbt              # 静态规则审计器（不可达反选、遮蔽、重复、通配、语法）
 ├── audit_index.mbt        # 按目录作用域和模式索引审计候选
 ├── audit_candidates.mbt   # 按路径前缀和目录名筛选祖先目录的候选规则
+├── manifest.mbt           # 发布清单必需文件和禁止文件检查
 ├── impact_guard.mbt       # 变更保护规则与风险报告
 ├── diff.mbt               # 规则变更影响对比分析器
 ├── format.mbt             # 确定性 RFC 8259 JSON 与终端可读文本格式化器

@@ -1,6 +1,6 @@
 name = "Novanke/sievepath"
 
-version = "0.1.30"
+version = "0.1.31"
 
 readme = "README.md"
 
@@ -10,6 +10,6 @@ license = "Apache-2.0"
 
 keywords = [ "glob", "gitignore", "path", "matcher", "audit" ]
 
-description = "ReDoS-free glob and hierarchical ignore rule engine with decision tracing, static rule auditing, and change-impact analysis."
+description = "ReDoS-free glob and hierarchical ignore rule engine with decision tracing, static rule auditing, change-impact analysis, and release manifest verification."
 
 preferred_target = "js"

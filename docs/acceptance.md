@@ -1,4 +1,19 @@
-# SievePath 0.1.30 验收与复现
+# SievePath 验收与复现
+
+## 0.1.31 发布清单检查 · 2026-12-18
+
+在 0.1.31 源码根目录执行 [README 完整验证](../README.md#完整验证与复现)，再运行下列命令，检查当前目录的发布清单。干净检出的预期结果为 `passed: true`、空的 `missing` 和 `forbidden`。实际条目总数随工作目录变化。
+
+```sh
+node _build/js/release/build/cmd/main/main.js verify . --policy docs/release-policy.json --json
+```
+
+- [SDK 用例](../manifest_test.mbt)验证根目录锚定、分层反选、目录剪枝、分批与单次报告的一致性。[CLI 场景 33–36](../scripts/verify_cli.mjs)覆盖缺失与违规并存、修复后放行、无效输入和跨批次的多字节路径。范围和退出码见 [verify](../README.md#发布清单检查)。
+- 本地 Windows 环境与下方基线相同。Wasm GC 96/96，JS 101/101，三个 SDK 示例在两个后端通过。CLI 36 个场景，Git 22 个场景、112 条路径通过。README 示例及许可校验通过。
+- 使用下文的独立 JS 覆盖率命令，根包 1,829/1,931（94.7%），全仓 1,900/3,428（55.4%）。单独运行的 CLI 端到端验证未计入。
+- 本次继续由 Codex 辅助实现、测试与记录。采用清单检查与变更检查并存的设计，避免依赖旧规则才能发现一直被纳入的禁止文件。复测时将清单夹具与原有 Diff 夹具隔离，避免复用已有的 LICENSE 导致缺失场景失真。
+
+## 0.1.30 历史基线
 
 验证基线为 [v0.1.30 · 53856ef](https://github.com/Novanke/sievepath/tree/v0.1.30)，对应 [Mooncakes 0.1.30](https://mooncakes.io/docs/Novanke/sievepath@0.1.30)。本页记录该版本的实测结果，后补的说明文档在主分支上。
 

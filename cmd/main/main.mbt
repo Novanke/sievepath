@@ -124,6 +124,7 @@ fn print_usage() -> Unit {
     #|sievepath - ReDoS-free glob & hierarchical ignore engine CLI
     #|
     #|Usage:
+    #|  sievepath verify [dir] --policy <file.json> [--ignore-name <name> | --rules <file>] [--flat] [--case-insensitive] [--json]
     #|  sievepath filter <dir> [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--show-ignored] [--json]
     #|  sievepath explain <dir> <path> [--is-dir] [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--json]
     #|  sievepath audit <path...> [--independent] [--ignore-name <name>] [--flat] [--case-insensitive] [--strict] [--json]
@@ -524,6 +525,7 @@ fn main {
     return
   }
   let code = match args[0] {
+    "verify" => run_verify(args)
     "filter" => run_filter(args)
     "explain" => run_explain(args)
     "audit" => run_audit(args)

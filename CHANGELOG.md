@@ -1,6 +1,11 @@
 # SievePath 更新记录
 
-按用户可见的变化整理。各阶段链接指向对应的源码差异。完整历史见 [v0.1.30 提交记录](https://github.com/Novanke/sievepath/commits/v0.1.30/)。
+按用户可见的变化整理。各阶段链接指向对应的源码差异。完整历史见 [主分支提交记录](https://github.com/Novanke/sievepath/commits/main/)。
+
+## 0.1.31 · 2026-12-18
+
+- 新增 [发布清单检查](README.md#发布清单检查)。`verify` 根据当前纳入的普通文件检查必需和禁止模式，支持 JSON 策略、文本和 JSON 报告。发现违规返回 2，配置或输入错误返回 1。
+- 双后端 SDK 新增 `ManifestPolicy::verify` 和 `verify_batches`。按批累计匹配状态，读完所有批次再判断缺失。已有 `diff` 与 `ImpactGuard` 仍只检查发生变化的路径。
 
 ## [0.1.30](https://github.com/Novanke/sievepath/compare/v0.1.29...v0.1.30) · 2026-12-15
 
