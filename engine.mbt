@@ -111,11 +111,22 @@ fn file_rule_visitor(
   on_rule : (CompiledRule) -> Unit,
   parse_issues : Array[ParseIssue]?,
   gitignore~ : Bool,
+  detach~ : Bool = false,
 ) -> (Int32, StringView) -> Unit {
   let canonical_scope = join_segments(scope_segs)
   let mut next_id = first_id
   (line_number, line) => {
-    let raw_line = line.to_owned()
+    if line.is_empty() || line.has_prefix("#") {
+      return
+    }
+    // A short JS slice can pin the entire decoded input block.
+    let raw_line = if detach &&
+      line.data().length() >= 16384 &&
+      line.length() <= 1024 {
+      String::from_array(line.to_array())
+    } else {
+      line.to_owned()
+    }
     let src = RuleSource::new(file, canonical_scope, line_number, raw_line)
     match parse_rule_line(raw_line, next_id, src, scope_segs, gitignore~) {
       Blank | Comment => ()

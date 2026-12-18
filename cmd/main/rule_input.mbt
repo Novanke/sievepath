@@ -1,9 +1,12 @@
 ///|
+const InvalidRuleUtf8 = "invalid UTF-8 in rule file"
+
+///|
 // Never substitute U+FFFD on decoding errors. Its actual UTF-8 encoding
 // is legal rule text. Preserve BOMs here for the per-file line parser.
 fn decode_rule_bytes(bytes : BytesView) -> Result[String, String] {
   let text = @utf8.decode(bytes, ignore_bom=false) catch {
-    _ => return Err("invalid UTF-8 in rule file")
+    _ => return Err(InvalidRuleUtf8)
   }
   if text.contains("\u{0000}") {
     Err("NUL byte in rule file")
@@ -36,27 +39,40 @@ fn rule_tail_length(bytes : BytesView) -> Int32 {
 }
 
 ///|
-fn open_rule_reader() -> (String, ((String) -> Unit)?) -> Result[Unit, String] {
+fn open_rule_reader(
+  whole_file_errors~ : Bool = false,
+) -> (String, ((String) -> Unit)?) -> Result[Unit, String] {
   let read = host_rule_reader()
   (file, emit) => {
     let mut invalid = ""
     let error = read(file, (bytes, eof) => {
       let tail = if eof { 0 } else { rule_tail_length(bytes[:]) }
+      // Batch commands historically read all bytes before decoding. A later
+      // I/O error takes priority, and invalid UTF-8 outranks a preceding NUL.
+      if whole_file_errors && invalid == InvalidRuleUtf8 {
+        return 0
+      }
       match decode_rule_bytes(bytes[:bytes.length() - tail]) {
         Err(reason) => {
           invalid = reason
-          -1
+          if whole_file_errors {
+            tail
+          } else {
+            -1
+          }
         }
         Ok(text) => {
           // Validate skipped scopes too, without feeding the rule parser.
-          if text != "" && emit is Some(write) {
+          if invalid == "" && text != "" && emit is Some(write) {
             write(text)
           }
           tail
         }
       }
     })
-    if invalid != "" {
+    if whole_file_errors && error != "" {
+      Err(error)
+    } else if invalid != "" {
       Err(invalid)
     } else if error != "" {
       Err(error)

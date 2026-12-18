@@ -126,6 +126,9 @@ try {
     "byte-boundary/.gitignore",
     "\uFEFF*.log\r\n# note\r\n[\r\n" + splitTarget + "\r\n!" + splitTarget,
   );
+  const scratch = path.join(tmpRoot, "scratch");
+  fs.mkdirSync(scratch);
+  const scratchEnv = { ...process.env, TMPDIR: scratch, TMP: scratch, TEMP: scratch };
   const readLog = path.join(tmpRoot, "reads.json");
   const probe = writeFile("probe.cjs", `
     const fs = require("node:fs");
@@ -163,20 +166,20 @@ try {
     };
     process.on("exit", () => fs.writeFileSync(log, JSON.stringify({ opened, closed })));
   `);
-  function probeExplain(target, expectedReads, {
-    dir = ruleRoot, files = readOrder, faults = {}, scanAt, readSize, closeFault,
+  function probeRuleReads(target, expectedReads, {
+    dir = ruleRoot, files = readOrder, faults = {}, scanAt, readSize, closeFault, args,
   } = {}) {
     const env = {
-      ...process.env,
+      ...scratchEnv,
       SIEVEPATH_CLI_IO_PROBE: JSON.stringify({ files, faults, scanAt, log: readLog, readSize, closeFault }),
     };
-    const result = runCli(["explain", dir, target, "--json"], env, ["--require", probe]);
+    const result = runCli(args ?? ["explain", dir, target, "--json"], env, ["--require", probe]);
     assert.deepEqual(JSON.parse(fs.readFileSync(readLog, "utf8")), {
       opened: expectedReads, closed: expectedReads,
     });
     return result;
   }
-  const scanFault = probeExplain("../bad", [], {
+  const scanFault = probeRuleReads("../bad", [], {
     faults: { [deepRule]: 0 },
     scanAt: path.dirname(lateRule),
   });
@@ -184,27 +187,27 @@ try {
   assert.equal(scanFault.stderr, "directory scan fault\n");
   assert.equal(scanFault.stdout, "");
 
-  const readFault = probeExplain("../bad", [rootRule, deepRule], {
+  const readFault = probeRuleReads("../bad", [rootRule, deepRule], {
     faults: { [deepRule]: 0, [selectedRule]: 0 },
   });
   assert.equal(readFault.status, 1);
   assert.equal(readFault.stderr, "failed to read " + deepRule + ": rule read fault\n");
   assert.equal(readFault.stdout, "");
 
-  const midstreamFault = probeExplain("z/keep.log", readOrder.slice(0, 3), {
+  const midstreamFault = probeRuleReads("z/keep.log", readOrder.slice(0, 3), {
     faults: { [selectedRule]: 1 }, readSize: 10, closeFault: selectedRule,
   });
   assert.equal(midstreamFault.status, 1);
   assert.equal(midstreamFault.stderr, "failed to read " + selectedRule + ": rule read fault\n");
   assert.equal(midstreamFault.stdout, "");
 
-  const orderedExplain = probeExplain("z/keep.log", readOrder);
+  const orderedExplain = probeRuleReads("z/keep.log", readOrder);
   assert.equal(orderedExplain.status, 0, orderedExplain.stderr);
   const orderedDecision = JSON.parse(orderedExplain.stdout).decision;
   assert.equal(orderedDecision.verdict, "included");
   assert.deepEqual(orderedDecision.trace.map(step => step.rule_id), [1, 2]);
 
-  const splitExplain = probeExplain(splitTarget, [splitRule], {
+  const splitExplain = probeRuleReads(splitTarget, [splitRule], {
     dir: path.dirname(splitRule), files: [splitRule], readSize: 1,
   });
   assert.equal(splitExplain.status, 0, splitExplain.stderr);
@@ -466,9 +469,6 @@ try {
 
   // Encoding failures are input failures even after successful reads or matches.
   const binaryRoot = path.join(tmpRoot, "binary");
-  const scratch = path.join(tmpRoot, "scratch");
-  fs.mkdirSync(scratch);
-  const scratchEnv = { ...process.env, TMPDIR: scratch, TMP: scratch, TEMP: scratch };
   writeFile("binary/keep.log", "");
   const invalidFile = writeFile("binary/.gitignore", Buffer.from("*.log\0junk\n"));
   function assertReadFailure(result, file, cause) {
@@ -498,7 +498,7 @@ try {
   const sibling = writeFile("binary/z/.gitignore", Buffer.from([0xff]));
   writeFile("binary/zz/.gitignore", "\0");
   fs.writeFileSync(invalidFile, Buffer.concat([cut, Buffer.from([0xa6, 0x8a])]));
-  const skipped = probeExplain("keep.log", [invalidFile, sibling], {
+  const skipped = probeRuleReads("keep.log", [invalidFile, sibling], {
     dir: binaryRoot, files: [invalidFile, sibling], closeFault: sibling,
   });
   assertReadFailure(skipped, sibling, /invalid UTF-8/);
@@ -577,7 +577,37 @@ try {
   assert.deepEqual(largeManifest.missing, []);
   assert.equal(largeManifest.forbidden_count, 1024);
   assert.deepEqual(largeManifest.forbidden.map(h => h.path), fs.readdirSync(many).sort().filter(n => n.endsWith(".key")));
-  console.log("CLI verification passed (36 end-to-end scenarios).");
+  // 37. Exercise all batch readers with one-byte reads, including BOM, CRLF and a four-byte scalar.
+  const splitDir = path.dirname(splitRule);
+  writeFile("byte-boundary/" + splitTarget, "");
+  fs.writeFileSync(splitRule, "\uFEFF*.log\r\n# note\r\n!" + splitTarget);
+  const batchPolicy = writeFile("batch.json", '{"required":["*.log"],"forbidden":["*.key"]}');
+  const snapshot = writeFile("before.ignore", "*.log\n");
+  for (const [args, files] of [
+    [["filter", splitDir, "--json"], [splitRule]],
+    [["verify", splitDir, "--policy", batchPolicy, "--json"], [splitRule]],
+    [["audit", splitRule, "--strict", "--json"], [splitRule]],
+    [["audit", ruleRoot, splitRule], [...readOrder, splitRule]],
+    [["diff", "--dir", splitDir, "--before", snapshot, "--after", splitRule, "--json"], [snapshot, splitRule]],
+    [["diff", "--dir", ruleRoot, "--scope", "z", "--before", snapshot, "--after", splitRule, "--json"],
+      [snapshot, splitRule, rootRule, deepRule, lateRule]],
+  ]) {
+    const expected = runCli(args);
+    assert.ok([0, 2].includes(expected.status), expected.stderr);
+    const actual = probeRuleReads("", files, { files, args, readSize: 1 });
+    for (const key of ["status", "stdout", "stderr"]) assert.equal(actual[key], expected[key]);
+  }
+
+  // 38. Validate even discarded comments. Later I/O faults outrank bad bytes;
+  // invalid UTF-8 anywhere in the file still outranks an earlier NUL.
+  const mixed = writeFile("mixed.ignore", Buffer.concat([Buffer.from("*.txt\n#\0"), Buffer.alloc(131072, 97), Buffer.from([255])]));
+  const batchArgs = ["filter", splitDir, "--rules", mixed, "--json"];
+  assertReadFailure(runCli(batchArgs, scratchEnv), mixed, /invalid UTF-8/);
+  const lateFailure = probeRuleReads("", [mixed], {
+    args: batchArgs, files: [mixed], faults: { [mixed]: 2 },
+  });
+  assertReadFailure(lateFailure, mixed, /rule read fault/);
+  console.log("CLI verification passed (38 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

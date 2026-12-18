@@ -14,7 +14,7 @@
 适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
 
 ```sh
-git clone --branch v0.1.32 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.33 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 ```
@@ -41,12 +41,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.32`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.33`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.32
+moon add Novanke/sievepath@0.1.33
 mkdir app
 ```
 
@@ -113,7 +113,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.32 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.33 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -155,6 +155,10 @@ moon build --target js --release --deny-warn
 ```
 
 编译产物位于 `_build/js/release/build/cmd/main/main.js`。
+
+五个命令都按 64 KiB 分块读取忽略规则文件，跨块处理 UTF-8、BOM 和 CRLF。批量命令会保留编译后的模式、有效规则原文及语法错误。超长非注释行仍需拼接，内存随有效规则和诊断数增长。`verify` 的 JSON 策略仍整份读取。`diff --scope` 只编译一次未修改的规则文件。见[实测与复现](docs/architecture.md#批量规则文件读取)。
+
+SDK 可以用 `RuleSet::from_chunks(...)` 同步送入已解码的文本块。读取失败时返回调用方的错误。用 `RuleSet::compose_shared(...)` 将单文件根规则集与 `RuleFileLocation` 配对，按目录层级重新编号。输入与输出共享模式数组，请只读使用并传入一致的 `EvalOptions`。示例见[分块编译测试](chunked_rules_test.mbt)。
 
 `filter` 按目录顺序扫描一次，每批最多求值 512 个条目。较大的路径快照和结果分组会写到系统临时目录，筛选前请确认临时目录可写且磁盘空间充足。命令正常结束或处理已捕获的错误时会清理暂存文件，系统强制终止可能留下 `sievepath-filter-*` 目录。
 

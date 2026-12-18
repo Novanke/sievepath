@@ -2,6 +2,11 @@
 
 按用户可见的变化整理。各阶段链接指向对应的源码差异。完整历史见 [主分支提交记录](https://github.com/Novanke/sievepath/commits/main/)。
 
+## 0.1.33 · 2026-12-18
+
+- `filter`、`verify`、`audit` 和两种 `diff` 改为分块编译规则。长注释可跨块跳过，仍校验全部字节。作用域对比共享未修改的模式，保留两侧独立的编号和来源。
+- SDK 新增 `RuleSet::from_chunks` 与 `RuleSet::compose_shared`。参见[使用说明](README.md)和[大目录实测](docs/architecture.md#批量规则文件读取)。
+
 ## 0.1.32 · 2026-12-18
 
 - 修复 Git 模式忽略大小写时，字符类中的单个大写字母及反斜杠转义的大写字母导致的误筛。同步修正审计中的规则遮蔽、重复和目录覆盖判断。通用 Glob、扁平模式与发布策略模式保持原有语义。

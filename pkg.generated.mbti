@@ -362,11 +362,13 @@ pub struct RuleSet {
   options : EvalOptions
 }
 pub fn RuleSet::audit(Self) -> AuditReport
+pub fn RuleSet::compose_shared(Array[(RuleFileLocation, Self)], options? : EvalOptions) -> Result[Self, String]
 pub fn RuleSet::evaluate_normalized(Self, NormalizedPath) -> PathDecision
 pub fn RuleSet::explain(Self, String, is_dir? : Bool) -> Result[PathDecision, PathError]
 pub fn RuleSet::explain_detailed(Self, String, is_dir? : Bool) -> Result[ExplainDetail, PathError]
 pub fn RuleSet::filter_entries(Self, Array[PathEntry]) -> FilterReport
 pub fn RuleSet::filter_paths(Self, Array[String]) -> FilterReport
+pub fn[E] RuleSet::from_chunks(((String) -> Unit) -> Result[Unit, E], file? : String, options? : EvalOptions) -> Result[Self, E]
 pub fn RuleSet::from_files(Array[RuleFileInput], options? : EvalOptions) -> Result[Self, PathError]
 pub fn RuleSet::from_gitignore(String, file? : String, scope_dir? : String, options? : EvalOptions) -> Result[Self, PathError]
 pub fn RuleSet::is_ignored(Self, String, is_dir? : Bool) -> Result[Bool, PathError]

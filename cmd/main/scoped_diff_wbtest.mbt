@@ -134,7 +134,9 @@ fn compare_scoped_directory(
   options : @sieve.EvalOptions,
 ) -> Result[@sieve.ImpactReport, String] {
   let entries : Array[@sieve.PathEntry] = []
-  scan_scoped_diff_rules(dir, scope, before_text, after_text, options, "", row => {
+  let before = @sieve.RuleSet::from_gitignore(before_text, options~).unwrap()
+  let after = @sieve.RuleSet::from_gitignore(after_text, options~).unwrap()
+  scan_scoped_diff_rules(dir, scope, before, after, options, "", row => {
     entries.push(@sieve.PathEntry::new(row[1], is_dir=row[0] == "D"))
   }).map(pair => @sieve.compare_rulesets(pair.0, pair.1, entries))
 }

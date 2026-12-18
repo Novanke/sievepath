@@ -179,8 +179,8 @@ fn run_scoped_diff(
   options : @sieve.EvalOptions,
   policy : @sieve.ImpactGuard?,
 ) -> Int32 {
-  let snapshots = read_rule_snapshot(before_file).bind(before => {
-    read_rule_snapshot(after_file).map(after => (before, after))
+  let snapshots = load_single_rule_file(before_file, options).bind(before => {
+    load_single_rule_file(after_file, options).map(after => (before, after))
   })
   let (before, after) = match snapshots {
     Ok(snapshots) => snapshots

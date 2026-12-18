@@ -27,10 +27,8 @@ fn scan_filter_rules(
   if rules_override != "" {
     return load_single_rule_file(rules_override, options)
   }
-  read_scanned_rules(rule_rows).bind(rule_files => {
-    @sieve.RuleSet::from_files(rule_files, options~).map_err(error => {
-      error.message()
-    })
+  read_scanned_rules(rule_rows, options).bind(files => {
+    @sieve.RuleSet::compose_shared(files, options~)
   })
 }
 

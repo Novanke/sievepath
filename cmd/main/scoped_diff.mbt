@@ -19,8 +19,8 @@ fn diff_scope_path(
 fn scan_scoped_diff_rules(
   dir : String,
   scope : String,
-  before_text : String,
-  after_text : String,
+  before_program : @sieve.RuleSet,
+  after_program : @sieve.RuleSet,
   options : @sieve.EvalOptions,
   skip_directory : String,
   visit_entry : (FixedArray[String]) -> Unit,
@@ -56,7 +56,7 @@ fn scan_scoped_diff_rules(
   if position < 0 {
     return Err("diff scope is not a scanned directory: " + scope)
   }
-  let shared = match read_scanned_rules(shared_rows) {
+  let shared = match read_scanned_rules(shared_rows, options) {
     Ok(shared) => shared
     Err(error) => return Err(error)
   }
@@ -65,18 +65,12 @@ fn scan_scoped_diff_rules(
   } else {
     canonical + "/.gitignore"
   }
-  shared.insert(
-    position,
-    @sieve.RuleFileInput::new(logical_file, canonical, before_text),
-  )
-  let before = match @sieve.RuleSet::from_files(shared, options~) {
+  let location = @sieve.RuleFileLocation::new(logical_file, canonical)
+  shared.insert(position, (location, before_program))
+  let before = match @sieve.RuleSet::compose_shared(shared, options~) {
     Ok(before) => before
-    Err(error) => return Err(error.message())
+    Err(error) => return Err(error)
   }
-  shared[position] = @sieve.RuleFileInput::new(
-    logical_file, canonical, after_text,
-  )
-  @sieve.RuleSet::from_files(shared, options~)
-  .map(after => (before, after))
-  .map_err(error => error.message())
+  shared[position] = (location, after_program)
+  @sieve.RuleSet::compose_shared(shared, options~).map(after => (before, after))
 }

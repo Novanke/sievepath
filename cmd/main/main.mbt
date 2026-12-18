@@ -1,50 +1,43 @@
 ///|
+type CompiledInput = (@sieve.RuleFileLocation, @sieve.RuleSet)
+
+///|
 fn scan_directory_rule_files(
   root : String,
   ignore_name : String,
-) -> Result[Array[@sieve.RuleFileInput], String] {
-  let rule_rows : Array[FixedArray[String]] = []
+  options : @sieve.EvalOptions,
+) -> Result[Array[CompiledInput], String] {
+  let rows : Array[FixedArray[String]] = []
   let error = host_walk_dir(root, ignore_name, "", visit_paths=false, row => {
-    rule_rows.push(row)
+    rows.push(row)
   })
   if error != "" {
     return Err(error)
   }
-  read_scanned_rules(rule_rows)
+  read_scanned_rules(rows, options)
 }
 
 ///|
-// Read rule files only after traversal so scan errors keep priority.
+// Traverse before reading. Read in discovery order, not scope depth order.
 fn read_scanned_rules(
   rows : Array[FixedArray[String]],
-) -> Result[Array[@sieve.RuleFileInput], String] {
-  let rule_files : Array[@sieve.RuleFileInput] = []
-  for parts in rows {
-    match read_scanned_rule(parts) {
-      Err(err) => return Err(err)
-      Ok(rules) => rule_files.push(rules)
+  options : @sieve.EvalOptions,
+) -> Result[Array[CompiledInput], String] {
+  let files = []
+  let read = open_rule_reader(whole_file_errors=true)
+  for row in rows {
+    let location = @sieve.RuleFileLocation::new(row[2], row[1])
+    match
+      @sieve.RuleSet::from_chunks(
+        emit => read(row[3], Some(emit)),
+        file=row[2],
+        options~,
+      ) {
+      Err(error) => return Err("failed to read " + row[3] + ": " + error)
+      Ok(program) => files.push((location, program))
     }
   }
-  Ok(rule_files)
-}
-
-///|
-fn read_scanned_rule(
-  parts : FixedArray[String],
-) -> Result[@sieve.RuleFileInput, String] {
-  let scope_dir = parts[1]
-  let rel_file = parts[2]
-  read_scanned_rule_text(parts).map(content => {
-    @sieve.RuleFileInput::new(rel_file, scope_dir, content)
-  })
-}
-
-///|
-fn read_scanned_rule_text(parts : FixedArray[String]) -> Result[String, String] {
-  let abs_file = parts[3]
-  read_text_file(abs_file).map_err(err => {
-    "failed to read " + abs_file + ": " + err
-  })
+  Ok(files)
 }
 
 ///|
@@ -87,22 +80,16 @@ fn explain_directory(
 }
 
 ///|
-fn read_rule_snapshot(file_path : String) -> Result[String, String] {
-  read_text_file(file_path).map_err(error => {
-    "failed to read rule file '" + file_path + "': " + error
-  })
-}
-
-///|
 fn load_single_rule_file(
   file_path : String,
   options : @sieve.EvalOptions,
 ) -> Result[@sieve.RuleSet, String] {
-  read_rule_snapshot(file_path).bind(content => {
-    @sieve.RuleSet::from_gitignore(content, file=file_path, options~).map_err(error => {
-      error.message()
-    })
-  })
+  let read = open_rule_reader(whole_file_errors=true)
+  @sieve.RuleSet::from_chunks(
+    emit => read(file_path, Some(emit)),
+    file=file_path,
+    options~,
+  ).map_err(error => "failed to read rule file '" + file_path + "': " + error)
 }
 
 ///|
@@ -407,25 +394,28 @@ fn audit_targets(
   ignore_name : String,
   options : @sieve.EvalOptions,
 ) -> Result[@sieve.AuditReport, String] {
-  let rule_files : Array[@sieve.RuleFileInput] = []
+  let rule_files : Array[CompiledInput] = []
+  let read = open_rule_reader(whole_file_errors=true)
   for target in targets {
     if host_is_dir(target) {
-      match scan_directory_rule_files(target, ignore_name) {
+      match scan_directory_rule_files(target, ignore_name, options) {
         Err(e) => return Err(e)
         Ok(files) => rule_files.append(files)
       }
     } else {
-      match read_text_file(target) {
+      match
+        @sieve.RuleSet::from_chunks(
+          emit => read(target, Some(emit)),
+          file=target,
+          options~,
+        ) {
         Err(e) => return Err("failed to read '" + target + "': " + e)
-        Ok(content) =>
-          rule_files.push(@sieve.RuleFileInput::new(target, "", content))
+        Ok(program) =>
+          rule_files.push((@sieve.RuleFileLocation::new(target, ""), program))
       }
     }
   }
-
-  @sieve.RuleSet::from_files(rule_files, options~)
-  .map(rs => rs.audit())
-  .map_err(e => e.message())
+  @sieve.RuleSet::compose_shared(rule_files, options~).map(rs => rs.audit())
 }
 
 ///|
