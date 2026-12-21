@@ -16,7 +16,7 @@
 适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
 
 ```sh
-git clone --branch v0.1.35 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.36 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 ```
@@ -43,12 +43,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.35`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.36`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.35
+moon add Novanke/sievepath@0.1.36
 mkdir app
 ```
 
@@ -115,7 +115,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.35 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.36 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -229,6 +229,10 @@ node _build/js/release/build/cmd/main/main.js audit --independent examples/cli/b
 Windows 扫描会跳过任意大小写拼写的 `.git` 目录和同名文件，包括工作树指针文件。`--ignore-name` 也拒绝这些保留名称。对于 `.gitignore`，优先使用指定的精确拼写。只有文件系统能按请求名称找到该普通文件时，才接受 `.GITIGNORE`、`.GitIgnore` 等变体。规则来源保留实际文件名，`diff --scope` 的替换快照仍显示逻辑路径。
 
 Linux 继续精确识别 `.git` 与 `.gitignore`，所以 `.GIT` 可以是普通项目目录。以上行为独立于 `--case-insensitive`，该选项控制规则与路径的匹配。其他自定义规则文件名保持精确匹配，`--rules` 仍直接使用指定的规则文件。
+
+在 CI 中，`diff` 的 `--before`、`--after`、`--dir`、`--scope` 以及各命令支持的 `--rules`、`--ignore-name`、`--policy` 每项最多传一次。即使值相同，重复指定也会在读取文件前返回 1，错误写入标准错误，标准输出为空。例如，第二个 `--after` 会触发 `duplicate argument: --after`。CI 应只在退出码为 0 时放行。
+
+`diff` 可以多次传入 `--deny-include` 和 `--deny-ignore`，`audit` 可以接收多个目标。`verify` 仍拒绝重复开关，其他命令允许重复布尔开关。
 
 带值选项必须给出非空值。以 `--` 开头的路径可加 `./` 前缀。参数不完整时 CLI 返回 1。审计发现错误或严格模式下发现警告时返回 2。
 

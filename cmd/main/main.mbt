@@ -137,6 +137,27 @@ fn valid_ignore_name(name : String) -> Bool {
 }
 
 ///|
+/// 只记录单值选项的名称。按解析顺序检查，跳过参数值、审计目标、
+/// 可累加的保护模式和幂等开关。verify 自有更严格的参数约束。
+fn duplicate_single_option(seen : Map[String, Bool], option : String) -> Bool {
+  match option {
+    "--ignore-name"
+    | "--rules"
+    | "--before"
+    | "--after"
+    | "--dir"
+    | "--scope" => {
+      if seen.contains(option) {
+        return true
+      }
+      seen[option] = true
+      false
+    }
+    _ => false
+  }
+}
+
+///|
 priv struct FilterArgs {
   dir : String
   ignore_name : String
@@ -156,9 +177,13 @@ fn parse_filter(args : Array[String]) -> Result[FilterArgs, String] {
   let mut show_ignored = false
   let mut as_json = false
 
+  let seen : Map[String, Bool] = Map([])
   let mut i = 1
   while i < args.length() {
     let a = args[i]
+    if duplicate_single_option(seen, a) {
+      return Err("duplicate argument: " + a)
+    }
     if a == "--ignore-name" && has_option_value(args, i) {
       if !valid_ignore_name(args[i + 1]) {
         return Err(
@@ -232,9 +257,13 @@ fn prepare_explain(args : Array[String]) -> Result[String, String] {
   let mut case_insensitive = false
   let mut as_json = false
 
+  let seen : Map[String, Bool] = Map([])
   let mut i = 1
   while i < args.length() {
     let a = args[i]
+    if duplicate_single_option(seen, a) {
+      return Err("duplicate argument: " + a)
+    }
     if a == "--is-dir" {
       is_dir = true
       i = i + 1
@@ -323,9 +352,13 @@ fn prepare_audit(args : Array[String]) -> Result[(Iter[String], Bool), String] {
   let mut strict = false
   let mut as_json = false
 
+  let seen : Map[String, Bool] = Map([])
   let mut i = 1
   while i < args.length() {
     let a = args[i]
+    if duplicate_single_option(seen, a) {
+      return Err("duplicate argument: " + a)
+    }
     if a == "--ignore-name" && has_option_value(args, i) {
       if !valid_ignore_name(args[i + 1]) {
         return Err(
@@ -468,9 +501,13 @@ fn parse_diff(args : Array[String]) -> Result[DiffArgs, String] {
   let mut case_insensitive = false
   let mut as_json = false
 
+  let seen : Map[String, Bool] = Map([])
   let mut i = 1
   while i < args.length() {
     let a = args[i]
+    if duplicate_single_option(seen, a) {
+      return Err("duplicate argument: " + a)
+    }
     if (a == "--deny-include" || a == "--deny-ignore") &&
       has_option_value(args, i) {
       if a == "--deny-include" {

@@ -1,6 +1,6 @@
 name = "Novanke/sievepath"
 
-version = "0.1.35"
+version = "0.1.36"
 
 readme = "README.md"
 

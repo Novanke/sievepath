@@ -1,5 +1,13 @@
 # SievePath 验收与复现
 
+## 0.1.36 CI 重复参数检查 · 2026-12-21
+
+在含 `test.key` 的目录中，旧规则忽略 `*.key`，新规则为空。`diff --deny-include "*.key"` 报告一项风险并返回 2。0.1.35 追加第二个 `--after` 指向旧规则时，风险数变为零并返回 0。现在重复指定快照、目录、作用域或规则来源会返回 1，标准错误指出参数名，标准输出为空。严格审计也不能用第二个规则文件名覆盖第一个。CI 应把所有非零退出码视为失败。
+
+Codex 辅助实现[参数检查](../cmd/main/main.mbt)和[同值、异值及合法重复输入测试](../cmd/main/duplicate_options_wbtest.mbt)。用 `moon test --target js --deny-warn` 运行单测，再用 `moon build --target js --release --deny-warn` 和 `node scripts/verify_cli.mjs` 复现。真实目录测试还核对交错传入多条保护规则时仍报告三项风险，损坏的规则文件仍报出行号。
+
+Windows 本地使用 moonc v1.0.0-rc1+3c0520448、Node 24.21.0、Git 2.54.0。Wasm GC 106/106、JS 128/128、三组双后端示例、42 个 CLI 场景、README、许可与清单检查通过。Git 对照覆盖 25 个固定场景、128 条路径，三个种子的 8,064 次判断无差异。另将五个命令的 21 组参数分别按默认、JSON、忽略大小写加 JSON、扁平模式加 JSON 运行，84 组标准输出、标准错误和退出码与 0.1.35 一致。JS 单测行覆盖率为根包 95.82%、CLI 60.71%、全仓 63.53%。
+
 ## 0.1.35 Windows 上的 Git 文件名识别 · 2026-12-21
 
 在普通 Windows 临时目录中先创建 `.GIT` 再初始化 Git 仓库。根 `.GITIGNORE` 写入 `*.log`，子目录 `pkg/.GitIgnore` 写入 `!keep.log`。旧版漏读两份规则且包含 `.GIT/config`。修复后 `build.log`、`pkg/drop.log` 被忽略，`pkg/keep.log` 被保留，Git 元数据不进入任何输出组。扫描时按文件系统识别规则名，和路径匹配的大小写选项分开。Linux 仍按精确拼写发现和排除条目。

@@ -2,6 +2,11 @@
 
 按用户可见的变化整理。各阶段链接指向对应的源码差异。完整历史见 [主分支提交记录](https://github.com/Novanke/sievepath/commits/main/)。
 
+## 0.1.36 · 2026-12-21
+
+- 修复重复指定规则来源、比较快照、目录或作用域时，后一个值覆盖前一个值导致 CI 误放行的问题。重复单值选项返回 1，不输出报告。有效输入的报告格式和策略命中退出码保持不变。
+- 保留多条保护模式、多目标审计及各命令原有的开关规则。新增 [MoonBit 参数测试](cmd/main/duplicate_options_wbtest.mbt) 和[真实目录回归](scripts/verify_cli.mjs)。
+
 ## 0.1.35 · 2026-12-21
 
 - 修复 Windows 在不区分大小写的目录中漏读 `.GITIGNORE` 和 `.GitIgnore` 的问题。实际规则来源保留磁盘拼写，Linux 与自定义规则文件名继续精确匹配。

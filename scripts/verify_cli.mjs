@@ -400,10 +400,36 @@ try {
   assert.equal(cleanRelease.status, 0, cleanRelease.stderr);
   assert.deepEqual(JSON.parse(cleanRelease.stdout).risks, []);
   for (const flags of [["--deny-ignore", "--json"], ["--deny-include", "["],
-    ["--deny-ignore", "!LICENSE"], ["--deny-include", ".env", "--after", writeFile("rules/broken", "[bad")]]) {
+    ["--deny-ignore", "!LICENSE"]]) {
     const failed = runCli([...releaseArgs, ...flags]);
     assert.equal(failed.status, 1);
     assert.equal(failed.stdout, "");
+  }
+
+  const brokenAfter = runCli([...releaseArgs.slice(0, -1), writeFile("rules/broken", "[bad"), "--deny-include", ".env"]);
+  assert.equal(brokenAfter.status, 1);
+  assert.equal(brokenAfter.stdout, "");
+  assert.match(brokenAfter.stderr, /diff: after .*broken:1:/);
+
+  // CI must not accept a second snapshot or rule name that hides an earlier failure.
+  const guardedArgs = [...releaseArgs, "--deny-include", "*.key", "--deny-ignore", "/LICENSE",
+    "--deny-include", ".env", "--deny-ignore", "src/**/*.mbt", "--json"];
+  const guardedResult = runCli(guardedArgs, scratchEnv);
+  assert.equal(guardedResult.status, 2, guardedResult.stderr);
+  assert.equal(JSON.parse(guardedResult.stdout).risk_count, 3);
+  writeFile("release/.audit", "bad[\n");
+  const strictAudit = ["audit", rootGuard, "--strict", "--ignore-name", ".audit", "--json"];
+  assert.equal(runCli(strictAudit, scratchEnv).status, 2);
+  for (const [args, option, replacement] of [
+    [guardedArgs, "--after", releaseArgs[releaseArgs.indexOf("--before") + 1]],
+    [guardedArgs, "--before", releaseArgs[releaseArgs.indexOf("--after") + 1]],
+    [strictAudit, "--ignore-name", ".gitignore"],
+  ]) {
+    const result = runCli([...args, option, replacement], scratchEnv);
+    assert.equal(result.status, 1);
+    assert.equal(result.stdout, "");
+    assert.equal(result.stderr.trim(), "duplicate argument: " + option);
+    assert.deepEqual(fs.readdirSync(scratch), []);
   }
 
   // 7. 错误输入防护（不存在路径与越界路径返回非零退出码）
@@ -639,7 +665,7 @@ try {
   assert.equal(spill.stdout, "");
   assert.equal(spill.stderr, "verify: spool full\n");
   assert.deepEqual(fs.readdirSync(scratch), []);
-  console.log("CLI verification passed (40 end-to-end scenarios).");
+  console.log("CLI verification passed (42 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });
