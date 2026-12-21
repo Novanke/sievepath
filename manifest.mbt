@@ -3,6 +3,7 @@
 pub struct ManifestPolicy {
   priv required : Array[CompiledRule]
   priv forbidden : Array[CompiledRule]
+  priv strict_contents : Bool
 }
 
 ///|
@@ -71,6 +72,7 @@ pub fn ManifestPolicy::new(
     manifest_patterns("forbidden", forbidden).map(banned => {
       required: needed,
       forbidden: banned,
+      strict_contents: false,
     })
   })
 }
@@ -128,6 +130,50 @@ pub fn ManifestPolicy::verify_batches(
   batches : Iter[Array[PathEntry]],
   on_forbidden : (ForbiddenFile) -> Unit,
 ) -> Result[ManifestSummary, String] {
+  self.check_batches(rules, batches, on_forbidden).map(check => check.summary)
+}
+
+///|
+/// Require an included descendant for required patterns ending in /**.
+/// Forbidden patterns retain their original protection. The input policy is unchanged.
+pub fn ManifestPolicy::with_strict_contents(
+  self : ManifestPolicy,
+) -> ManifestPolicy {
+  { ..self, strict_contents: true, }
+}
+
+///|
+fn matches_requirement(
+  pattern : CompiledRule,
+  parts : ArrayView[String],
+  case_sensitive : Bool,
+  strict : Bool,
+) -> Bool {
+  // Reserve the final component for the trailing globstar, keeping generic
+  // Unicode matching for the prefix. A bare ** still accepts root files.
+  if strict && pattern.anchored && pattern.segments.last() == Some(GlobStar) {
+    return !parts.is_empty() &&
+      match_path_segment_view(
+        pattern.segments,
+        parts[:parts.length() - 1],
+        case_sensitive~,
+        gitignore=false,
+      )
+  }
+  pattern.match_relative(parts, is_dir=false, case_sensitive~, gitignore=false)
+}
+
+///|
+/// Batch verification with optional explanations. Stage forbidden records
+/// until success, just as with verify_batches. Include directory entries for
+/// exact file vs directory diagnostics. No second pass over the input.
+pub fn ManifestPolicy::check_batches(
+  self : ManifestPolicy,
+  rules : RuleSet,
+  batches : Iter[Array[PathEntry]],
+  on_forbidden : (ForbiddenFile) -> Unit,
+  explain~ : Bool = false,
+) -> Result[ManifestCheck, String] {
   if !rules.parse_issues.is_empty() {
     let issue = rules.parse_issues[0]
     return Err(
@@ -140,6 +186,11 @@ pub fn ManifestPolicy::verify_batches(
   let mut ignored_files = 0
   let mut forbidden_count = 0
   let case_sensitive = rules.options.case_sensitive
+  let evidence = if explain {
+    Some(MissingIndex::new(self.required, case_sensitive))
+  } else {
+    None
+  }
   for entries in batches {
     let report = rules.filter_entries(entries)
     if !report.invalid_paths.is_empty() {
@@ -147,12 +198,18 @@ pub fn ManifestPolicy::verify_batches(
       return Err("invalid manifest path " + path + ": " + error.message())
     }
     for decision in report.ignored {
+      if evidence is Some(index) {
+        index.observe(decision)
+      }
       if !decision.is_dir {
         ignored_files += 1
       }
     }
     for decision in report.included {
       if decision.is_dir {
+        if evidence is Some(index) {
+          index.observe(decision)
+        }
         continue
       }
       included_files += 1
@@ -165,11 +222,11 @@ pub fn ManifestPolicy::verify_batches(
       if pending > 0 {
         for index, pattern in self.required {
           if !satisfied[index] &&
-            pattern.match_relative(
+            matches_requirement(
+              pattern,
               parts,
-              is_dir=false,
-              case_sensitive~,
-              gitignore=false,
+              case_sensitive,
+              self.strict_contents,
             ) {
             satisfied[index] = true
             pending -= 1
@@ -194,10 +251,21 @@ pub fn ManifestPolicy::verify_batches(
     }
   }
   let missing = []
+  let details = []
   for index, pattern in self.required {
     if !satisfied[index] {
       missing.push(pattern.source.raw_line)
+      if evidence is Some(observed) {
+        details.push(observed.explain(pattern))
+      }
     }
   }
-  Ok({ included_files, ignored_files, missing, forbidden_count, })
+  Ok({
+    summary: { included_files, ignored_files, missing, forbidden_count, },
+    missing_details: if explain {
+      Some(details)
+    } else {
+      None
+    },
+  })
 }

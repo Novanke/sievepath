@@ -12,6 +12,7 @@ priv struct VerifyPlan {
   options : @sieve.EvalOptions
   policy : @sieve.ManifestPolicy
   as_json : Bool
+  explain : Bool
 }
 
 ///|
@@ -51,6 +52,7 @@ fn prepare_verify(args : Array[String]) -> Result[VerifyPlan, String] {
       "--flat" => flat = true
       "--case-insensitive" => insensitive = true
       "--json" => as_json = true
+      "--strict-contents" | "--explain" => ()
       _ => {
         if root != "" || option == "" || option.has_prefix("-") {
           return Err("unexpected argument: " + option)
@@ -75,12 +77,24 @@ fn prepare_verify(args : Array[String]) -> Result[VerifyPlan, String] {
     Ok(value) => value
   }
   let options = cli_eval_options(flat, insensitive)
-  Ok({ root, ignore_name, rules_override, options, policy, as_json, })
+  Ok({
+    root,
+    ignore_name,
+    rules_override,
+    options,
+    policy: if seen.contains("--strict-contents") {
+      policy.with_strict_contents()
+    } else {
+      policy
+    },
+    as_json,
+    explain: seen.contains("--explain"),
+  })
 }
 
 ///|
 fn run_verify(args : Array[String]) -> Int32 {
-  let { root, ignore_name, rules_override, options, policy, as_json, } = match
+  let { root, ignore_name, rules_override, options, policy, as_json, explain, } = match
     prepare_verify(args) {
     Err(error) => return verify_error(error)
     Ok(plan) => plan
@@ -100,7 +114,7 @@ fn run_verify(args : Array[String]) -> Int32 {
       }
     })
     let mut first = true
-    let result = policy.verify_batches(rules, batches, hit => {
+    let result = policy.check_batches(rules, batches, explain~, hit => {
       if as_json {
         if !first {
           spool.append(0, ",")
@@ -111,21 +125,21 @@ fn run_verify(args : Array[String]) -> Int32 {
       }
       first = false
     })
-    let summary = match result {
+    let check = match result {
       Err(error) => return verify_error(error)
       Ok(value) => value
     }
     // No stdout before the last batch passes input validation.
     let chunks = if as_json {
-      summary.json_chunks(spool.chunks(0))
+      check.json_chunks(spool.chunks(0))
     } else {
-      Iter::singleton(summary.to_text()).concat(spool.chunks(0))
+      Iter::singleton(check.to_text()).concat(spool.chunks(0))
     }
     spool.schedule(() => {
       spool.publish(() => chunks.next().unwrap_or(""), true)
       false
     })
-    if summary.passed() {
+    if check.summary.passed() {
       0
     } else {
       2

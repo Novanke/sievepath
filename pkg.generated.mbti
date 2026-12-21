@@ -158,6 +158,14 @@ pub(all) enum ExplainReadError[E] {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct ExplainedManifestReport {
+  report : ManifestReport
+  missing_details : Array[MissingDetail]
+}
+pub fn ExplainedManifestReport::to_json_string(Self) -> String
+pub fn ExplainedManifestReport::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
 pub struct FilterReport {
   included : Array[PathDecision]
   ignored : Array[PathDecision]
@@ -214,13 +222,24 @@ pub struct ImpactRisk {
 pub fn ImpactRisk::to_json_string(Self) -> String
 pub fn ImpactRisk::to_text(Self) -> String
 
+#derive(Eq, @debug.Debug)
+pub struct ManifestCheck {
+  summary : ManifestSummary
+  missing_details : Array[MissingDetail]?
+}
+pub fn ManifestCheck::json_chunks(Self, Iter[String]) -> Iter[String]
+pub fn ManifestCheck::to_text(Self) -> String
+
 pub struct ManifestPolicy {
   // private fields
 }
+pub fn ManifestPolicy::check_batches(Self, RuleSet, Iter[Array[PathEntry]], (ForbiddenFile) -> Unit, explain? : Bool) -> Result[ManifestCheck, String]
 pub fn ManifestPolicy::from_json_string(String) -> Result[Self, String]
 pub fn ManifestPolicy::new(required? : Array[String], forbidden? : Array[String]) -> Result[Self, String]
 pub fn ManifestPolicy::verify(Self, RuleSet, Array[PathEntry]) -> Result[ManifestReport, String]
 pub fn ManifestPolicy::verify_batches(Self, RuleSet, Iter[Array[PathEntry]], (ForbiddenFile) -> Unit) -> Result[ManifestSummary, String]
+pub fn ManifestPolicy::verify_explained(Self, RuleSet, Array[PathEntry]) -> Result[ExplainedManifestReport, String]
+pub fn ManifestPolicy::with_strict_contents(Self) -> Self
 
 #derive(Eq, @debug.Debug)
 pub struct ManifestReport {
@@ -240,6 +259,21 @@ pub struct ManifestSummary {
 pub fn ManifestSummary::json_chunks(Self, Iter[String]) -> Iter[String]
 pub fn ManifestSummary::passed(Self) -> Bool
 pub fn ManifestSummary::to_text(Self) -> String
+
+#derive(Eq, @debug.Debug)
+pub struct MissingDetail {
+  pattern : String
+  path : String?
+  reason : MissingReason
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) enum MissingReason {
+  NotFound
+  IsDirectory
+  Ignored(DecisionReason)
+  NoIncludedMatch
+}
 
 #derive(Eq, @debug.Debug)
 pub struct NormalizedPath {

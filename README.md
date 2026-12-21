@@ -16,7 +16,7 @@
 适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
 
 ```sh
-git clone --branch v0.1.36 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.37 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 ```
@@ -43,12 +43,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.36`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.37`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.36
+moon add Novanke/sievepath@0.1.37
 mkdir app
 ```
 
@@ -89,10 +89,10 @@ fn main {
 
   // 3. 即使规则没有变，也要检查实际纳入的文件
   let policy = @sieve.ManifestPolicy::new(
-    required=["/LICENSE", "dist/*.wasm"],
+    required=["/LICENSE", "dist/keep.wasm"],
     forbidden=[".env", "*.key"],
   ).unwrap()
-  let report = policy.verify(rules, [
+  let report = policy.verify_explained(rules, [
     @sieve.PathEntry::new("LICENSE"),
     @sieve.PathEntry::new("dist/keep.wasm"),
     @sieve.PathEntry::new("app/.env"),
@@ -101,7 +101,7 @@ fn main {
 }
 ```
 
-在 `sieve_demo` 根目录运行以下命令。两次输出都应包含 `glob hit: true`、`Verdict: ignored` 和 `[error][unreachable_negation]`。示例刻意忽略整个 `dist/`，因此审计会指出子文件反选被父目录阻断，示例程序正常退出。最后的 `FAIL included=2 ignored=1 missing=1 forbidden=1` 表示 `dist/keep.wasm` 没有进入清单，而 `app/.env` 被纳入。
+在 `sieve_demo` 根目录运行以下命令。两次输出都应包含 `glob hit: true`、`Verdict: ignored` 和 `[error][unreachable_negation]`。示例刻意忽略整个 `dist/`，因此审计会指出子文件反选被父目录阻断，示例程序正常退出。最后的 `FAIL included=2 ignored=1 missing=1 forbidden=1` 表示 `dist/keep.wasm` 没有进入清单，而 `app/.env` 被纳入。`blocked_by_ignored_parent` 会指出父目录和对应规则。
 
 ```sh
 moon run app --target wasm-gc --release --deny-warn
@@ -115,7 +115,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.36 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.37 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -192,6 +192,19 @@ node _build/js/release/build/cmd/main/main.js verify . --policy docs/release-pol
 - 退出码 **0** 通过，**2** 缺失或违规，**1** 表示参数、策略、规则、扫描或读写错误。未指定 `--json` 时输出文本。JSON 的 `missing` 按策略顺序列出未满足的模式，`forbidden` 按扫描顺序给出路径与命中模式。用 `explain` 排查已存在的文件为何没进入清单。
 - CLI 每批最多处理 512 个条目，在系统临时目录暂存路径及违规记录，全部检查完成才开始输出。强制终止可能留下 `sievepath-verify-*`。规则与策略文件读取时仍需放入内存。
 - SDK 见上方最小示例。也可调用 `ManifestPolicy::from_json_string`。大清单可用 `verify_batches(rules, batches, on_forbidden)`，输入迭代结束表示完整扫描完成。调用方应提供无重复的完整路径快照，读取失败时放弃结果。仅在返回 `Ok(summary)` 后使用回调记录，通过 `summary.passed()` 判断是否放行。
+
+#### 检查目录内容并解释缺失
+
+例如，发布策略文件 `policy.json` 写入 `{"required":["dist/**","/LICENSE","dist/app.js"]}`，待发布目录为 `release`。运行以下命令。
+
+```sh
+node _build/js/release/build/cmd/main/main.js verify release --policy policy.json --strict-contents --explain --json
+```
+
+- 默认通用 Glob 允许末尾 `**` 匹配零段，普通文件 `dist` 也能满足 `dist/**`。加上 `--strict-contents` 后，末尾为 `/**` 的必需模式要求目录下至少有一个纳入的普通文件。同名文件、空目录或只有被忽略文件的目录都不通过。`dist/**/*.js` 仍匹配 `dist/app.js`。禁止模式保留原语义。
+- `--explain` 独立可用，不改变判定。文本增加 `[reason]` 行，JSON 增加与 `missing` 同序的 `missing_details`。根目录限定的 `/LICENSE`、`./LICENSE` 和多段字面路径 `dist/app.js` 能区分扫描快照未找到（`not_found`）、同名目录（`is_directory`）、被规则忽略（`ignored`）及父目录剪枝（`blocked_by_ignored_parent`）。后两者的 `evidence.source` 包含规则文件、行号和原文。忽略大小写时若有多个同名候选，优先展示第一个被忽略的文件。
+- 通配符及未限定目录的文件名（如 `LICENSE`）只报告 `no_included_match`。不会为未扫描到的文件推断一条规则。清单范围仍排除 Git 元数据、符号链接和特殊文件。
+- SDK 用 `policy.with_strict_contents()` 取得新策略，原策略不变。`policy.verify_explained(rules, entries)` 返回原报告和缺失详情。分批调用 `policy.check_batches(rules, batches, on_forbidden, explain=true)` 时，传入包含目录和被忽略文件的完整快照。仅为精确路径记录证据，无需二次扫描。
 
 ### 常用子命令
 

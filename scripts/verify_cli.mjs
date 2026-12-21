@@ -572,6 +572,46 @@ try {
   });
   assert.match(checkManifest(verifyArgs, 2), /\[missing\] "\/LICENSE".*\[forbidden\] "\.env"/s);
 
+  // Explanations must not alter the original totals, ordering or forbidden evidence.
+  const explained = JSON.parse(checkManifest([...verifyArgs, "--explain", "--json"], 2));
+  const {missing_details: details, ...base} = explained;
+  assert.deepEqual(base, actual);
+  assert.deepEqual(details.map(item => item.reason), ["not_found", "ignored"]);
+  assert.equal(details[1].evidence.source.line, 3);
+
+  const why = path.join(tmpRoot, "why");
+  writeFile("why/.gitignore", "# root\nout/\n!out/a\n");
+  writeFile("why/out/a", "");
+  writeFile("why/LICENSE/child", "");
+  writeFile("why/pkg/.gitignore", "# scoped\n*.tmp\n");
+  writeFile("why/pkg/x.tmp", "");
+  const whyArgs = ["verify", why, "--explain", "--policy", writeFile("why.json",
+    JSON.stringify({required: ["/LICENSE", "./gone", "pkg/x.tmp", "out/a", "*.js"]}))];
+  const reasons = JSON.parse(checkManifest([...whyArgs, "--json"], 2)).missing_details;
+  assert.deepEqual(reasons.map(d => d.reason),
+    ["is_directory", "not_found", "ignored", "blocked_by_ignored_parent", "no_included_match"]);
+  assert.deepEqual(reasons[2].evidence.source,
+    {file:"pkg/.gitignore", scope_dir:"pkg", line:2, raw_line:"*.tmp"});
+  assert.equal(reasons[3].evidence.parent, "out");
+  assert.equal(reasons[3].evidence.source.line, 2);
+  assert.deepEqual(reasons[4], {pattern:"*.js", reason:"no_included_match"});
+  assert.match(checkManifest(whyArgs, 2), /parent="out" via "\.gitignore":2 "out\/"/);
+  assert.ok(!JSON.parse(checkManifest([...whyArgs, "--json", "--flat"], 2)).missing.includes("out/a"));
+
+  // A plain file called dist previously satisfied dist/**. Only opt in for requirements.
+  const contents = ["--policy", writeFile("contents.json", '{"required":["dist/**"]}'), "--json"];
+  writeFile("plain/dist", "");
+  const plainArgs = ["verify", path.join(tmpRoot, "plain"), ...contents];
+  assert.equal(JSON.parse(checkManifest(plainArgs, 0)).passed, true);
+  assert.deepEqual(JSON.parse(checkManifest([...plainArgs, "--strict-contents"], 2)).missing, ["dist/**"]);
+  const strictArgs = ["verify", why, ...contents, "--strict-contents", "--explain"];
+  fs.mkdirSync(path.join(why, "dist"));
+  checkManifest(strictArgs, 2);
+  writeFile("why/dist/app.js", "");
+  assert.deepEqual(JSON.parse(checkManifest(strictArgs, 0)).missing_details, []);
+  checkManifest([...strictArgs, "--explain"], 1);
+  checkManifest([...strictArgs, "--strict-contents"], 1);
+
   // 34. Repair on disk and exercise explicit rules, case folding and pruning.
   writeFile("manifest-root/license", "");
   const releaseOverride = writeFile("override.ignore", ".env\nsecrets/\ndist/\n!dist/main.js\n");
@@ -665,7 +705,7 @@ try {
   assert.equal(spill.stdout, "");
   assert.equal(spill.stderr, "verify: spool full\n");
   assert.deepEqual(fs.readdirSync(scratch), []);
-  console.log("CLI verification passed (42 end-to-end scenarios).");
+  console.log("CLI verification passed (45 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

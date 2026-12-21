@@ -1,5 +1,13 @@
 # SievePath 验收与复现
 
+## 0.1.37 目录内容和缺失证据 · 2026-12-21
+
+按 [README](../README.md#检查目录内容并解释缺失) 构建 CLI。把 `{"required":["dist/**"]}` 保存为扫描目录外的策略文件。若目录内仅有名为 `dist` 的普通文件，默认仍返回 0。开启 `--strict-contents` 后返回 2，换成空目录仍返回 2，加入未被忽略的 `dist/app.js` 后返回 0。严格检查仅作用于必需模式。
+
+Codex 辅助实现 [MoonBit 缺失证据索引](../manifest_explain.mbt)和测试。运行 `moon test --target wasm-gc --deny-warn`、`moon test --target js --deny-warn` 验证分批与整份报告、目录和文件冲突、大小写折叠、Unicode 以及末批失败。执行 `moon build --target js --release --deny-warn` 后运行 `node scripts/verify_cli.mjs`。真实目录用例核对规则文件、行号和父目录，检查去除 `missing_details` 后默认报告保持一致。SDK 只依据调用方提供的快照解释，无法从筛选后的文件列表还原被排除的路径。
+
+Windows 本地使用 moonc v1.0.0-rc1+3c0520448、Node 24.21.0、Git 2.54.0。Wasm GC 111/111、JS 133/133、三组双后端示例、45 个 CLI 场景、README、许可与清单检查通过。Git 对照覆盖 25 个固定场景、128 条路径，三个种子共 8,064 次判定无差异。五个命令的 26 组原有用法分别按默认、JSON、忽略大小写加 JSON、扁平模式加 JSON 运行，104 组标准输出、标准错误和退出码与 0.1.36 一致。JS 单测行覆盖率为根包 95.84%、CLI 60.61%、全仓 64.63%。
+
 ## 0.1.36 CI 重复参数检查 · 2026-12-21
 
 在含 `test.key` 的目录中，旧规则忽略 `*.key`，新规则为空。`diff --deny-include "*.key"` 报告一项风险并返回 2。0.1.35 追加第二个 `--after` 指向旧规则时，风险数变为零并返回 0。现在重复指定快照、目录、作用域或规则来源会返回 1，标准错误指出参数名，标准输出为空。严格审计也不能用第二个规则文件名覆盖第一个。CI 应把所有非零退出码视为失败。

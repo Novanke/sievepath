@@ -29,13 +29,15 @@ pub fn ManifestSummary::json_chunks(
   self : ManifestSummary,
   records : Iter[String],
 ) -> Iter[String] {
-  Iter::singleton(self.json_prefix())
-  .concat(records)
-  .concat(Iter::singleton("]}"))
+  let check : ManifestCheck = { summary: self, missing_details: None, }
+  check.json_chunks(records)
 }
 
 ///|
-fn ManifestSummary::json_prefix(self : ManifestSummary) -> String {
+fn ManifestSummary::json_prefix(
+  self : ManifestSummary,
+  details~ : Array[MissingDetail]?,
+) -> String {
   let buf = StringBuilder()
   buf.write_string("{\"passed\":")
   write_json_bool(buf, self.passed())
@@ -47,6 +49,15 @@ fn ManifestSummary::json_prefix(self : ManifestSummary) -> String {
       buf.write_char(',')
     }
     write_json_string(buf, glob)
+  }
+  if details is Some(items) {
+    buf.write_string("],\"missing_details\":[")
+    for i, item in items {
+      if i > 0 {
+        buf.write_char(',')
+      }
+      item.write_json(buf)
+    }
   }
   buf.write_string(
     "],\"forbidden_count\":\{self.forbidden_count},\"forbidden\":[",
@@ -70,8 +81,16 @@ pub fn ManifestSummary::to_text(self : ManifestSummary) -> String {
 
 ///|
 pub fn ManifestReport::to_json_string(self : ManifestReport) -> String {
+  self.format_json(None)
+}
+
+///|
+fn ManifestReport::format_json(
+  self : ManifestReport,
+  details : Array[MissingDetail]?,
+) -> String {
   let buf = StringBuilder()
-  buf.write_string(self.summary.json_prefix())
+  buf.write_string(self.summary.json_prefix(details~))
   for i, hit in self.forbidden {
     if i > 0 {
       buf.write_char(',')
@@ -84,8 +103,20 @@ pub fn ManifestReport::to_json_string(self : ManifestReport) -> String {
 
 ///|
 pub fn ManifestReport::to_text(self : ManifestReport) -> String {
+  self.format_text(None)
+}
+
+///|
+fn ManifestReport::format_text(
+  self : ManifestReport,
+  details : Array[MissingDetail]?,
+) -> String {
   let buf = StringBuilder()
-  buf.write_string(self.summary.to_text())
+  let check : ManifestCheck = {
+    summary: self.summary,
+    missing_details: details,
+  }
+  buf.write_string(check.to_text())
   for hit in self.forbidden {
     buf.write_char('\n')
     buf.write_string(hit.to_text())

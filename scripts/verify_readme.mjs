@@ -33,7 +33,7 @@ try {
     const args = ["run", "app", "--target", target, "--release", "--deny-warn"];
     assert.ok(readme.includes("moon " + args.join(" ")));
     const output = execFileSync("moon", args, { cwd: temp, encoding: "utf8" });
-    for (const expected of ["glob hit: true", "Verdict: ignored", "[error][unreachable_negation]", "FAIL included=2 ignored=1 missing=1 forbidden=1"]) {
+    for (const expected of ["glob hit: true", "Verdict: ignored", "[error][unreachable_negation]", "FAIL included=2 ignored=1 missing=1 forbidden=1", "blocked_by_ignored_parent"]) {
       assert.ok(readme.includes(expected) && output.includes(expected), output);
     }
   }
