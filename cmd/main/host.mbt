@@ -123,14 +123,16 @@ extern "js" fn host_is_dir(path : String) -> Bool =
 /// D/F 记录包含相对路径，R 记录包含作用域、相对路径和绝对路径。
 /// 只访问规则文件时，普通条目不会进入排序或递归期间保留的列表。
 /// 返回空串表示成功。跳过当前筛选创建的临时目录。
-extern "js" fn host_walk_dir(
+extern "js" fn host_walk_entries(
   root : String,
   ignore_name : String,
   skip_directory : String,
   visit_paths~ : Bool,
+  is_metadata : (String) -> Bool,
+  rule_candidate : (String) -> Bool,
   visit : (FixedArray[String]) -> Unit,
 ) -> String =
-  #| (root, ignoreName, skipDirectory, visitPaths, visit) => {
+  #| (root, ignoreName, skipDirectory, visitPaths, isMetadata, ruleCandidate, visit) => {
   #|   const fs = require("node:fs");
   #|   const path = require("node:path");
   #|   let skip = "";
@@ -139,18 +141,27 @@ extern "js" fn host_walk_dir(
   #|     if (!visitPaths) {
   #|       let retained = 0;
   #|       for (const ent of entries) {
-  #|         if (ent.name !== ".git" &&
-  #|             (ent.isDirectory() || (ent.name === ignoreName && ent.isFile()))) {
+  #|         if (ent.isDirectory() || (ent.isFile() && ruleCandidate(ent.name))) {
   #|           entries[retained++] = ent;
   #|         }
   #|       }
   #|       entries.length = retained;
   #|     }
+  #|     // A non-exact spelling only qualifies when the requested file resolves
+  #|     // in this directory. Prefer an exact entry and never follow symlinks.
+  #|     let aliasAvailable;
+  #|     const isRule = name => {
+  #|       if (!ignoreName || !ruleCandidate(name)) return false;
+  #|       if (name === ignoreName) return true;
+  #|       aliasAvailable ??= !entries.some(e => e.name === ignoreName) &&
+  #|         fs.lstatSync(path.join(absDir, ignoreName), {throwIfNoEntry: false})?.isFile() === true;
+  #|       return aliasAvailable;
+  #|     };
   #|     if (entries.length > 1) {
   #|       entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   #|     }
   #|     for (const ent of entries) {
-  #|       if (ent.name === ".git") continue;
+  #|       if (isMetadata(ent.name)) continue;
   #|       const isDir = ent.isDirectory();
   #|       if (!isDir && !ent.isFile()) continue;
   #|       const rel = relPrefix === "" ? ent.name : relPrefix + "/" + ent.name;
@@ -159,7 +170,7 @@ extern "js" fn host_walk_dir(
   #|         if (visitPaths) visit(["D", rel]);
   #|         walk(path.join(absDir, ent.name), rel);
   #|       } else {
-  #|         if (ignoreName !== "" && ent.name === ignoreName) {
+  #|         if (isRule(ent.name)) {
   #|           visit(["R", relPrefix, rel, path.join(absDir, ent.name)]);
   #|         }
   #|         if (visitPaths) visit(["F", rel]);

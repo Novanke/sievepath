@@ -16,7 +16,7 @@
 适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
 
 ```sh
-git clone --branch v0.1.34 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.35 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 ```
@@ -43,12 +43,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.34`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.35`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.34
+moon add Novanke/sievepath@0.1.35
 mkdir app
 ```
 
@@ -115,7 +115,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.34 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.35 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -226,6 +226,10 @@ node _build/js/release/build/cmd/main/main.js audit --independent examples/cli/b
 
 扫描选项 `--ignore-name` 只接受文件名，例如 `.gitignore`。传入 `./.gitignore` 等路径时返回 1，避免静默漏读。
 
+Windows 扫描会跳过任意大小写拼写的 `.git` 目录和同名文件，包括工作树指针文件。`--ignore-name` 也拒绝这些保留名称。对于 `.gitignore`，优先使用指定的精确拼写。只有文件系统能按请求名称找到该普通文件时，才接受 `.GITIGNORE`、`.GitIgnore` 等变体。规则来源保留实际文件名，`diff --scope` 的替换快照仍显示逻辑路径。
+
+Linux 继续精确识别 `.git` 与 `.gitignore`，所以 `.GIT` 可以是普通项目目录。以上行为独立于 `--case-insensitive`，该选项控制规则与路径的匹配。其他自定义规则文件名保持精确匹配，`--rules` 仍直接使用指定的规则文件。
+
 带值选项必须给出非空值。以 `--` 开头的路径可加 `./` 前缀。参数不完整时 CLI 返回 1。审计发现错误或严格模式下发现警告时返回 2。
 
 `--scope` 指定相对 `--dir` 的实际目录，根目录用 `--scope .`。目录名使用扫描时的准确拼写。两份快照分别覆盖该目录的 `.gitignore`，其他已发现的 `.gitignore` 参与两次求值。新增或删除规则文件时可以用空文件表示其中一种状态。两次求值使用同一组现有路径，快照规则的来源显示为被替换的 `.gitignore` 路径。
@@ -263,7 +267,7 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --before examp
 
 默认 Git 模式下，字符类中的斜杠也会把规则限定到当前作用域，例如 `[!/]*.txt` 只匹配本层的文本文件。只有制表符的行是有效规则，会占用一个全局编号，后续规则编号可能与 0.1.28 不同。通用 Glob 和扁平模式保留原有处理。
 
-验证终点是对同一路径的「保留或忽略」结果。[固定用例](scripts/verify_gitignore.mjs)使用 `git check-ignore --no-index` 对照 CLI `filter` 和 `explain`，包括忽略大小写的回归用例。Windows 有 23 个场景、118 条路径，Ubuntu 另含字面制表符和反斜杠等场景，合计 26 个场景、134 条路径。CI 日志记录运行器的 Git 版本。
+验证终点是对同一路径的「保留或忽略」结果。[固定用例](scripts/verify_gitignore.mjs)使用 `git check-ignore --no-index` 对照 CLI `filter` 和 `explain`，包括忽略大小写的回归用例。包含两种大小写模式下的 Git 元数据目录、混合大小写规则文件和子目录反选。标准 Windows 环境有 25 个场景、128 条路径，Ubuntu 另含字面制表符和反斜杠等场景，合计 28 个场景、144 条路径。CI 日志记录运行器的 Git 版本。
 
 在 Git 模式开启 `--case-insensitive` 时，单独列出的字符与范围有区别。例如 `[A].txt` 不忽略 `a.txt` 或 `A.txt`，`[!A].txt` 会忽略两者。要匹配这两个名字，可以用 `a.txt` 或 `[a].txt`。普通字母、范围 `[A-Z]` 和 POSIX 类保持各自的匹配语义。反斜杠转义的大写字母也按字面与折叠后的输入比较。大小写折叠只针对 ASCII。通用 Glob、扁平模式和清单策略模式不采用这一 Git 特例。
 

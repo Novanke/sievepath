@@ -2,6 +2,11 @@
 
 按用户可见的变化整理。各阶段链接指向对应的源码差异。完整历史见 [主分支提交记录](https://github.com/Novanke/sievepath/commits/main/)。
 
+## 0.1.35 · 2026-12-21
+
+- 修复 Windows 在不区分大小写的目录中漏读 `.GITIGNORE` 和 `.GitIgnore` 的问题。实际规则来源保留磁盘拼写，Linux 与自定义规则文件名继续精确匹配。
+- Windows 扫描跳过 `.git` 的大小写变体，涵盖目录和工作树指针文件，并拒绝将其用作 `--ignore-name`。新增[真实 Git 对照](scripts/verify_gitignore.mjs)和[扫描回归用例](cmd/main/scan_names_wbtest.mbt)。
+
 ## 0.1.34 · 2026-12-18
 
 - 将 CLI 参数检查、策略加载及审计和解释的结果准备与输出分开，新增 MoonBit 单测，覆盖参数冲突、读取失败、作用域和暂存分批边界。CLI 端到端测试增加输出断开及写盘失败检查。

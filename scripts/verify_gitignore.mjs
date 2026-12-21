@@ -243,10 +243,34 @@ try {
   const emptyExcludes = path.join(tmp, "empty-excludes");
   fs.writeFileSync(emptyExcludes, "");
 
+  // The directory's filename lookup and Git's core.ignoreCase are independent.
+  // Skip this extra fixture on case-folding POSIX volumes (outside the matrix).
+  write(tmp, "case-probe", "");
+  const aliases = fs.existsSync(path.join(tmp, "CASE-PROBE"));
+  const windows = process.platform === "win32";
+  if (windows || !aliases) {
+    for (const fold of [false, true]) {
+      const files = ["build.log", "manual.LOG", "pkg/keep.log", "pkg/drop.log", "src/main.mbt"];
+      cases.push({
+        name: "mixed-case Git names, core.ignoreCase=" + fold,
+        mixedNames: true, fold, files,
+        rules: { ".GITIGNORE": "*.log\n", "pkg/.GitIgnore": "!keep.log\n" },
+        kept: windows && aliases ? ["pkg/keep.log", "src/main.mbt", ...(fold ? [] : ["manual.LOG"])] : files,
+      });
+    }
+  }
+
   for (const [i, fixture] of cases.entries()) {
     const root = path.join(tmp, String(i));
     fs.mkdirSync(root);
+    if (fixture.mixedNames) fs.mkdirSync(path.join(root, ".GIT"));
     run("git", ["-C", root, "init", "--quiet", "--template="]);
+    if (fixture.mixedNames) {
+      // Git uses .GIT on ordinary Windows volumes. On Linux it is a separate directory.
+      write(root, ".GIT/fixture-marker", "");
+      write(root, "pkg/.GiT", "gitdir: example\n");
+      assert.ok(fs.existsSync(path.join(root, ".git/config")));
+    }
     for (const [file, content] of Object.entries(fixture.rules)) {
       write(root, file, content);
     }
@@ -258,6 +282,22 @@ try {
     );
     const included = new Set(result.included.map((entry) => entry.path));
     const ignored = new Set(result.ignored.map((entry) => entry.path));
+
+    if (fixture.mixedNames) {
+      for (const name of [".GIT", ".GIT/fixture-marker", "pkg/.GiT"]) {
+        assert.equal(included.has(name), !windows, name);
+        assert.ok(!ignored.has(name), name);
+      }
+      for (const entry of [...included, ...ignored]) {
+        assert.ok(!/^\.git(?:\/|$)/.test(entry));
+        if (windows) assert.ok(!/^\.git(?:\/|$)/i.test(entry));
+      }
+      const policy = path.join(tmp, "policy.json");
+      fs.writeFileSync(policy, JSON.stringify({ required: ["/pkg/keep.log"], forbidden: ["/build.log", "/.GIT/fixture-marker"] }));
+      const verify = run(process.execPath, [cli, "verify", root, "--policy", policy, "--json", ...flags],
+        [windows && aliases ? 0 : 2]);
+      assert.equal(JSON.parse(verify.stdout).passed, windows && aliases);
+    }
 
     for (const file of fixture.files) {
       const git = run(

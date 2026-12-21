@@ -131,7 +131,7 @@ fn has_option_value(args : Array[String], i : Int32) -> Bool {
 fn valid_ignore_name(name : String) -> Bool {
   name != "." &&
   name != ".." &&
-  name != ".git" &&
+  !is_git_metadata(name, windows=host_uses_windows_paths()) &&
   !name.contains("/") &&
   !(host_uses_windows_paths() && name.contains("\\"))
 }

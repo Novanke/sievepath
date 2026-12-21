@@ -1,5 +1,13 @@
 # SievePath 验收与复现
 
+## 0.1.35 Windows 上的 Git 文件名识别 · 2026-12-21
+
+在普通 Windows 临时目录中先创建 `.GIT` 再初始化 Git 仓库。根 `.GITIGNORE` 写入 `*.log`，子目录 `pkg/.GitIgnore` 写入 `!keep.log`。旧版漏读两份规则且包含 `.GIT/config`。修复后 `build.log`、`pkg/drop.log` 被忽略，`pkg/keep.log` 被保留，Git 元数据不进入任何输出组。扫描时按文件系统识别规则名，和路径匹配的大小写选项分开。Linux 仍按精确拼写发现和排除条目。
+
+Codex 辅助编写了 [MoonBit 扫描逻辑](../cmd/main/scan_names.mbt)及[回归测试](../cmd/main/scan_names_wbtest.mbt)。运行 `moon build --target js --release --deny-warn` 后执行 `node scripts/verify_gitignore.mjs`。该脚本分别开启、关闭 `core.ignoreCase`，将 `filter` 和 `explain` 与真实 Git 逐条对照，另核对元数据跳过和 `verify` 的清单结果。跳过元数据属于 CLI 的扫描约定。
+
+本地 Windows、moonc v1.0.0-rc1+3c0520448、Node 24.21.0、Git 2.54.0。Wasm GC 106/106、JS 125/125、三个双后端示例、40 个 CLI 场景、README、许可和发布清单检查通过。固定 Git 对照 25 个场景、128 条路径，三个种子共 8,064 次判定无差异。常规命名下另用 15 组参数组合四种输出或匹配设置，60 组标准输出、标准错误及退出码与 0.1.34 一致。JS 单测行覆盖率为根包 95.82%、CLI 59.84%、全仓 63.39%。
+
 ## 0.1.34 CLI 边界和持续覆盖率检查 · 2026-12-18
 
 本轮按参赛者要求保持 CLI 输出兼容。Codex 辅助将五个命令的参数处理或结果准备与输出分开，在 [MoonBit 命令测试](../cmd/main/commands_wbtest.mbt) 中检查冲突、缺值、子目录反选、审计和读取失败。[暂存测试](../cmd/main/spool_wbtest.mbt) 覆盖 512 条分批、跨磁盘块的 UTF-8 和风险报告分组。CLI 端到端测试模拟输出断开与暂存写入失败，检查退出码、标准错误和暂存清理。
