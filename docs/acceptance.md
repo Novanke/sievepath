@@ -1,5 +1,79 @@
 # SievePath 验收与复现
 
+## v0.1.37 验收速查
+
+[发布说明](https://github.com/Novanke/sievepath/releases/tag/v0.1.37) · [标签源码 764867e](https://github.com/Novanke/sievepath/tree/v0.1.37) · [Mooncakes 0.1.37](https://mooncakes.io/docs/Novanke/sievepath@0.1.37) · [完整验证命令](../README.md#完整验证与复现)
+
+想直接试用 SDK，可按[全新工程验证](#全新工程验证)操作。想核对一次真实的规则修复，可从[固定种子对照](#0132-固定种子-git-对照--2026-12-18)开始。
+
+| 验收项 | v0.1.37 的证据 | 复核入口 |
+| --- | --- | --- |
+| MoonBit 为主 | 66 个 `.mbt` 文件共 12,137 行，含测试、示例和开发工具。其中根包非测试代码 22 个文件、5,046 行。无第三方包依赖 | [清单](../moon.mod) · [公开接口与内部实现](architecture.md#公开接口与内部实现) |
+| 公开与可追踪 | 标签含 52 次提交。补充本文前，GitHub 显示 41 次工作流运行、8 个仓库主题。标签提交的 Windows 和 Ubuntu 检查均通过 | [提交历史](https://github.com/Novanke/sievepath/commits/v0.1.37/) · [对应 CI](https://github.com/Novanke/sievepath/actions/runs/50823843908) |
+| 能够运行 | Wasm GC 111/111、JS 133/133，三个 SDK 示例各运行两个后端。CLI 45 个场景，Windows 固定 Git 对照 25 个场景、128 条路径，另有 8,064 次固定种子判定无差异。根包 JS 单测行覆盖率 95.84%，CI 下限 94% | [工作流](../.github/workflows/ci.yml) · [覆盖率口径](#覆盖率如何解读) |
+| 本期工作与交付 | 0.1.31 至 0.1.37 新增发布清单检查、缺失解释与严格目录检查，修复误筛和参数覆盖。注册表 `build_status=success`，全新工程已验证安装与调用 | [变更记录](../CHANGELOG.md) · [注册表元数据](https://mooncakes.io/api/v0/manifest/Novanke/sievepath@0.1.37) |
+| 开源合规 | 使用 Apache-2.0。CI 检查许可正文摘要、清单和 README 声明，Git 手册作为语义参考 | [许可证](../LICENSE) · [验证脚本](../scripts/verify_readme.mjs) · [参考范围](../README.md#相关工具与实现来源) |
+| AI 使用与开发取舍 | 记录任务分工、父目录剪枝与末尾 `/**` 的修复过程、回归用例与验证边界 | [开发记录](AI_USAGE.md) · [真实 Git 测试](../scripts/verify_gitignore.mjs) |
+
+统计快照取自 2026-12-22 补充文档之前。当时 Mooncakes 显示模块累计下载 242 次，该数字不代表独立用户数。文件数和行数按标签内的物理行统计，包含注释和空行，末尾换行不额外计一行。根包统计只含仓库根目录的非测试 `.mbt` 文件。完整克隆后用 `git rev-list --count v0.1.37` 核对提交数。
+
+## 全新工程验证
+
+2026-12-22 在 Windows 上的仓库外创建临时工程。首次安装命中本地缓存。为了核实注册表中的包，另建工程并单独为 `moon add` 指定空的临时 `MOON_HOME`，确认重新克隆索引并下载指定版本。包内 97 个文件逐一与标签中的 Git 文件对象匹配。未打包的 6 个文件是 Git 配置、忽略列表、CI 工作流及三份问题模板。
+
+```text
+moon version --all
+moon 0.1.20261126 (ccd306a 2026-11-26)
+moonc v1.0.0-rc1+3c0520448 (2026-11-26)
+moonrun 0.1.20261126 (ccd306a 2026-11-26)
+node --version
+v24.21.0
+```
+
+在空目录中运行以下命令。Windows 如提示无法创建示例工程的 README 符号链接，确认工程已创建后可继续，本次安装和运行均正常。
+
+```sh
+moon new --user demo sieve_demo
+cd sieve_demo
+moon add Novanke/sievepath@0.1.37
+mkdir app
+```
+
+将 [README 的导入配置](https://github.com/Novanke/sievepath/blob/v0.1.37/README.md#安装方式)和[完整示例](https://github.com/Novanke/sievepath/blob/v0.1.37/README.md#快速上手sdk-最小示例)分别保存为 `app/moon.pkg` 和 `app/main.mbt`，再运行以下命令。
+
+```sh
+moon run app --target wasm-gc --release --deny-warn
+moon run app --target js --release --deny-warn
+```
+
+两个进程均返回 0，标准输出逐字一致。关键输出如下。
+
+```text
+glob hit: true
+Verdict: ignored
+[error][unreachable_negation] .gitignore:2 ...
+FAIL included=2 ignored=1 missing=1 forbidden=1
+[missing] "dist/keep.wasm"
+[reason] "dist/keep.wasm" blocked_by_ignored_parent path="dist/keep.wasm" parent="dist" via ".gitignore":1 "dist/"
+[forbidden] "app/.env" matched ".env"
+```
+
+这里的 `FAIL` 是样例刻意触发的清单判定。第 1 行 `dist/` 阻止第 2 行的反选生效，同时清单中混入了 `app/.env`。SDK 示例打印报告后正常结束。实际在 CI 中运行 `verify` 时，清单违规返回 2，只有 0 表示放行。
+
+## 覆盖率如何解读
+
+在 Git 检出目录根部执行 `node scripts/coverage.mjs`。脚本将当前工作树的 MoonBit 源文件和包清单复制到独立临时目录，运行 `moon test --target js --enable-coverage --deny-warn`，再用 `moon coverage report -f summary` 生成全仓及两个包的报告。旧目录中的跟踪文件可能冲突，因此每次都重新采集，结束后清理。CI 将表格和逐文件明细写入 GitHub Actions 任务摘要。
+
+| JS 单测行覆盖范围 | 0.1.33 | 0.1.34 | 0.1.37 | 保护条件 |
+| --- | ---: | ---: | ---: | --- |
+| 核心库 | 1,886/1,987 (94.92%) | 1,904/1,987 (95.82%) | 2,028/2,116 (95.84%) | 低于 94% 失败 |
+| CLI 包 | 72/602 (11.96%) | 359/616 (58.28%) | 397/655 (60.61%) | 报告 |
+| 全仓 | 1,958/3,570 (54.85%) | 2,263/3,584 (63.14%) | 2,425/3,752 (64.63%) | 报告 |
+
+核心库下限从 0.1.34 起设为 94%。判定直接使用命中行数和总行数，显示百分比的舍入不影响结果。测试失败、报告无法解析或分母为零也会阻止检查通过。本地将脚本副本的阈值临时调到 96% 验证了失败路径。
+
+全仓统计包括 CLI、示例、基准及差异测试驱动。单独启动的示例、CLI 和真实 Git 子进程不计入进程内单测覆盖率。CLI 主入口、异步写出和 Node.js 主机行为另由 `node scripts/verify_cli.mjs` 检查。
+
 ## 0.1.37 目录内容和缺失证据 · 2026-12-21
 
 按 [README](../README.md#检查目录内容并解释缺失) 构建 CLI。把 `{"required":["dist/**"]}` 保存为扫描目录外的策略文件。若目录内仅有名为 `dist` 的普通文件，默认仍返回 0。开启 `--strict-contents` 后返回 2，换成空目录仍返回 2，加入未被忽略的 `dist/app.js` 后返回 0。严格检查仅作用于必需模式。
@@ -64,14 +138,14 @@ node _build/js/release/build/cmd/main/main.js verify . --policy docs/release-pol
 
 - [SDK 用例](../manifest_test.mbt)验证根目录锚定、分层反选、目录剪枝、分批与单次报告的一致性。[CLI 场景 33–36](../scripts/verify_cli.mjs)覆盖缺失与违规并存、修复后放行、无效输入和跨批次的多字节路径。范围和退出码见 [verify](../README.md#发布清单检查)。
 - 本地 Windows 环境与下方基线相同。Wasm GC 96/96，JS 101/101，三个 SDK 示例在两个后端通过。CLI 36 个场景，Git 22 个场景、112 条路径通过。README 示例及许可校验通过。
-- 使用下文的独立 JS 覆盖率命令，根包 1,829/1,931（94.7%），全仓 1,900/3,428（55.4%）。单独运行的 CLI 端到端验证未计入。
+- 使用[独立 JS 覆盖率命令](#覆盖率如何解读)，根包 1,829/1,931（94.7%），全仓 1,900/3,428（55.4%）。单独运行的 CLI 端到端验证未计入。
 - 本次继续由 Codex 辅助实现、测试与记录。采用清单检查与变更检查并存的设计，避免依赖旧规则才能发现一直被纳入的禁止文件。复测时将清单夹具与原有 Diff 夹具隔离，避免复用已有的 LICENSE 导致缺失场景失真。
 
 ## 0.1.30 历史基线
 
-验证基线为 [v0.1.30 · 53856ef](https://github.com/Novanke/sievepath/tree/v0.1.30)，对应 [Mooncakes 0.1.30](https://mooncakes.io/docs/Novanke/sievepath@0.1.30)。本页记录该版本的实测结果，后补的说明文档在主分支上。
+验证基线为 [v0.1.30 · 53856ef](https://github.com/Novanke/sievepath/tree/v0.1.30)，对应 [Mooncakes 0.1.30](https://mooncakes.io/docs/Novanke/sievepath@0.1.30)。以下表格仅用于回溯旧版，请以[当前验收速查](#v0137-验收速查)为准。
 
-## 先看一次发布检查
+### 先看一次发布检查
 
 准备 MoonBit（moonc ≥ 1.0.0-rc1）、Node.js ≥ 22.16 和 Git。已在源码根目录时只需执行最后一行。
 
@@ -83,7 +157,7 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 查看第一段输出 `Git Pruning Rule Impact`。六条路径中，`tests/output.snap` 新增忽略，`dist/manifest.json` 重新纳入，其余四条不变。JSON 的 `before` 和 `after` 给出各自的规则和来源。评审可据此检查一次改动是否意外改变了发布清单。
 
-## 六项证据
+### 0.1.30 六项证据
 
 | 验收项 | 证据与边界 | 如何核对 |
 | --- | --- | --- |
@@ -92,9 +166,9 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 | 能够运行 | [安装与完整命令](../README.md#完整验证与复现)、[三个 SDK 示例](../examples)、[CI 配置](../.github/workflows/ci.yml) | 按下表验证，CLI 脚本需先构建 JS |
 | 本期实质工作 | 2026-12-02 至 12-15 共 43 次提交，覆盖匹配、解释、审计、影响分析和缓存。见[版本记录](../CHANGELOG.md) | `git rev-list --count v0.1.30`，安装时在消费工程运行 `moon add Novanke/sievepath@0.1.30` |
 | 开源合规 | [Apache-2.0 全文](../LICENSE)、[实现与参考范围](../README.md#相关工具与实现来源) | `node scripts/verify_readme.mjs` 检查许可证摘要、清单声明及示例 |
-| AI 可解释 | [AI 参与和技术决策](AI_USAGE.md)记录开发分工、错误案例及复核方法 | 运行下文 Git 对照，结合 [audit_test.mbt](../audit_test.mbt) 检查规则顺序 |
+| AI 可解释 | [AI 参与和技术决策](AI_USAGE.md)记录开发分工、错误案例及复核方法 | 运行下表 Git 对照，结合 [audit_test.mbt](../audit_test.mbt) 检查规则顺序 |
 
-## 2026-12-18 本地复测
+### 2026-12-18 本地复测
 
 Windows，moon 0.1.20261126，moonc 1.0.0-rc1+3c0520448，Node.js 24.21.0，Git 2.54.0.windows.1。文件数可在标签检出目录用 PowerShell 执行 `(git ls-files '*.mbt').Count`。
 
@@ -105,17 +179,3 @@ Windows，moon 0.1.20261126，moonc 1.0.0-rc1+3c0520448，Node.js 24.21.0，Git 
 | 示例 | 将上方命令的示例分别换成 `filter_sdk`、`audit_sdk`、`impact_sdk`，目标分别选 `wasm-gc` 和 `js` | 六次运行通过。审计样例刻意包含一条错误和两条警告 |
 | CLI 与文档 | `node scripts/verify_cli.mjs`、`node scripts/verify_readme.mjs` | 32 个端到端场景通过，README 示例及许可校验通过 |
 | Git 对照 | `node scripts/verify_gitignore.mjs` | 22 个场景、112 条路径通过。平台相关用例数可能不同 |
-
-## 覆盖率如何解读
-
-在 Git 检出目录根部执行 `node scripts/coverage.mjs`。脚本将当前工作树的 MoonBit 源文件和包清单复制到独立临时目录，运行 `moon test --target js --enable-coverage --deny-warn`，再用 `moon coverage report -f summary` 生成全仓及两个包的报告。旧目录中的跟踪文件可能冲突，因此每次都重新采集，结束后清理。CI 将表格和逐文件明细写入 GitHub Actions 任务摘要。
-
-| JS 单测行覆盖范围 | 0.1.33 | 0.1.34 | 保护条件 |
-| --- | ---: | ---: | --- |
-| 核心库 | 1,886/1,987 (94.92%) | 1,904/1,987 (95.82%) | 低于 94% 失败 |
-| CLI 包 | 72/602 (11.96%) | 359/616 (58.28%) | 报告 |
-| 全仓 | 1,958/3,570 (54.85%) | 2,263/3,584 (63.14%) | 报告 |
-
-核心库下限按上一版实测值向下取整。判定直接使用命中行数和总行数，显示百分比的舍入不影响结果。测试失败、报告无法解析或分母为零也会阻止检查通过。本地将脚本副本的阈值临时调到 96% 验证了失败路径。
-
-全仓统计包括 CLI、示例、基准及差异测试驱动。单独启动的示例、CLI 和真实 Git 子进程不计入进程内单测覆盖率。CLI 主入口、异步写出和 Node.js 主机行为另由 `node scripts/verify_cli.mjs` 检查。

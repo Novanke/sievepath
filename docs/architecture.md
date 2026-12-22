@@ -1,5 +1,20 @@
 # sievepath 架构与算法说明
 
+## 公开接口与内部实现
+
+集成时以所用版本的 [`pkg.generated.mbti`](../pkg.generated.mbti) 为准。下表列出 0.1.37 推荐使用的入口。根包的公开签名由 `moon info` 生成，CI 检查生成结果与提交内容是否一致。升级时仍应查看[变更记录](../CHANGELOG.md)并运行调用方测试。
+
+| 要解决的问题 | 对外入口 | 调用方需要保证 |
+| --- | --- | --- |
+| 匹配与批量筛选 | `glob_match`、`RuleSet::from_files`、`filter_entries`、`PathEntry` | 提供相对路径及正确的目录标记。通用 Glob 与 Git 忽略规则的语义有区别 |
+| 解释与审计 | `RuleSet::explain_detailed`、`RuleSet::audit` | 保留规则文件名、作用域和输入顺序，便于定位来源 |
+| 复用与变更检查 | `RuleCache::refresh`、`snapshot`、`compare_rulesets`、`ImpactGuard::check` | 用同一份路径集合比较两套规则。CLI 的 `diff` 对应 SDK 的 `compare_rulesets` 和 `compare_rulesets_paths` |
+| 检查最终清单 | `ManifestPolicy::verify`、`verify_explained`、`check_batches` | 提供完整快照。分批检查要等最终成功后再使用回调记录，解释同名目录还需传入目录条目 |
+
+匹配器的滚动数组、父目录判定缓存、审计候选索引和缺失证据索引属于内部实现。调整它们时要保持匹配结果、诊断顺序和来源等可观察行为。批量处理可替换暂存策略，调用方应依赖报告内容和退出码，避免依赖分块大小、暂存文件名或输出分块位置。
+
+[命令行包](../cmd/main) 在 Node.js 上负责目录扫描、读写与终端输出。嵌入式调用直接导入根包，由宿主提供路径和规则。可用 [SDK 示例](../examples)核对库行为，用 [CLI 端到端测试](../scripts/verify_cli.mjs)核对文件系统边界。
+
 ## 1. 无回溯灾难匹配引擎（`matcher.mbt`）
 
 朴素的递归回溯 Glob 匹配在面对包含多个通配符的不匹配输入（如 `a*a*a*...*b` 匹配长串 `aaaa...` 或 `**/x/**/x/**/y` 匹配深层路径）时会发生指数级时间退化。

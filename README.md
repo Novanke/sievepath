@@ -5,7 +5,7 @@
 
 `sievepath` 是一个零第三方依赖的 MoonBit 路径匹配与多层级联忽略规则引擎，支持 **Wasm GC** 与 **JavaScript** 双后端，并提供开箱即用的离线命令行工具。
 
-[验收与复现](docs/acceptance.md) · [开发过程与 AI 使用](docs/AI_USAGE.md) · [版本记录](CHANGELOG.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath)
+[v0.1.37 发布说明](https://github.com/Novanke/sievepath/releases/tag/v0.1.37) · [验收与复现](docs/acceptance.md) · [开发过程与 AI 使用](docs/AI_USAGE.md) · [版本记录](CHANGELOG.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath)
 
 [贡献指南](CONTRIBUTING.md) · [开发路线图](ROADMAP.md) · [反馈问题或建议](https://github.com/Novanke/sievepath/issues/new/choose)
 
@@ -166,7 +166,7 @@ SDK 可以用 `RuleSet::from_chunks(...)` 同步送入已解码的文本块。�
 
 `explain` 为单个目标生成解释。它按目录扫描顺序分块读取规则文件，在目标的作用域内只保留命中目标或相关祖先的规则，包括解释被阻断反选所需的规则。全局编号仍按作用域顺序和有效规则计数分配。`--rules <file>` 同样支持分块读取。MoonBit 调用方可通过 `explain_from_chunks(...)` 提供已解码的文本块，也可使用 `explain_from_reader(...)` 或 `explain_from_files(...)` 传入完整文件文本。
 
-CLI 读取的规则文件必须是无 NUL 字节的 UTF-8 文本。自 0.1.30 起，四个命令遇到无效编码、末尾截断的字符或 NUL 字节时，会向标准错误输出文件路径和原因，返回 1，不输出部分结果。`explain` 也会校验扫描到但不参与目标匹配的规则文件。合法的 U+FFFD 可正常匹配。若编辑器保存成了 UTF-16，请转换为 UTF-8 后重试。SDK 接收已解码的字符串，由调用方负责文件解码。
+CLI 读取的规则文件必须是无 NUL 字节的 UTF-8 文本。五个命令读取规则时遇到无效编码、末尾截断的字符或 NUL 字节时，会向标准错误输出文件路径和原因，返回 1，不输出部分结果。`explain` 也会校验扫描到但不参与目标匹配的规则文件。合法的 U+FFFD 可正常匹配。若编辑器保存成了 UTF-16，请转换为 UTF-8 后重试。SDK 接收已解码的字符串，由调用方负责文件解码。
 
 ### 发布清单检查
 
@@ -405,13 +405,15 @@ sievepath/
 └── .github/workflows/ci.yml
 ```
 
-更多算法设计与语义细节请参见 [docs/architecture.md](docs/architecture.md)。
+集成前可先查看[公开接口与内部实现](docs/architecture.md#公开接口与内部实现)。更多算法设计与语义细节请参见 [docs/architecture.md](docs/architecture.md)。
 
 ---
 
 ## 相关工具与实现来源
 
 - 只想判断一个模式能否匹配一条路径，可参考 [justjavac/glob](https://mooncakes.io/docs/justjavac/glob)。需要向匹配器添加忽略规则并查询路径，可参考 [mizchi/bit_ignore](https://mooncakes.io/docs/mizchi/bit_ignore)。
+- [moonbitstack/moonglob](https://github.com/moonbitstack/moonglob) 提供 POSIX 与 Windows 路径运算、沙箱路径解析、Glob 和忽略规则匹配，也可返回命中行。需要合并多级规则文件、追踪反选为何失效或分块读取大型规则集时，可使用 SievePath 的规则集和解释接口。
+- [moonbit-community/rg](https://github.com/moonbit-community/rg.mbt) 将 ripgrep 移植到 MoonBit，面向目录遍历与文本搜索。可以先用 SievePath 审计筛选规则、检查发布清单，再把纳入的文件路径交给搜索工具。路径由调用方传递。
 - SievePath 侧重把筛选决定解释给维护者。比如打包时少了清单文件，可用 Explain 找到阻断反选的父目录，用 Audit 找出同类规则，再用 Diff 检查改动波及哪些文件。ImpactGuard 可把关键路径约束放进 CI，RuleCache 可在编辑规则时复用未修改文件的编译结果。
 - SievePath 使用 MoonBit 独立实现匹配与审计，未移植上述项目，也未将它们作为依赖。以 [Git 2.54.0 手册](https://git-scm.com/docs/gitignore/2.54.0) 为语义基准，用 Git 命令做差异测试。匹配时无需启动 Git，兼容边界见[验证说明](#git-兼容范围与验证)。
 
