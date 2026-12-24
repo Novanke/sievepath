@@ -11,6 +11,19 @@
 
 发布前检查必需文件和禁止文件，请直接看 [verify 用法](#发布清单检查)。
 
+## 离线排查预览（开发分支）
+
+在含有 `cmd/main/demo.mbt` 的源码目录运行下面两条命令。需要 MoonBit 与 Node.js。这些新命令尚未包含在下方的 v0.1.37 安装示例中。
+
+```sh
+moon run cmd/main --target js -- demo --html ../walkthrough.html
+moon run cmd/main --target js -- verify --help
+```
+
+打开 `../walkthrough.html`，选中 `dist/app.js`，查看父目录为什么挡住反选。切换到「修复后」，核对哪些文件重新纳入、哪些被排除。演示只使用内置的 12 个文件名，不会读取或修改你的项目规则。
+
+检查自己的发布目录时使用 [verify 离线报告](docs/release-review.md)。为每份报告选择扫描目录外的新文件名，已有文件不会被覆盖。
+
 ## 快速体验
 
 适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
@@ -158,7 +171,7 @@ moon build --target js --release --deny-warn
 
 编译产物位于 `_build/js/release/build/cmd/main/main.js`。
 
-五个命令都按 64 KiB 分块读取忽略规则文件，跨块处理 UTF-8、BOM 和 CRLF。批量命令会保留编译后的模式、有效规则原文及语法错误。超长非注释行仍需拼接，内存随有效规则和诊断数增长。`verify` 的 JSON 策略仍整份读取。`diff --scope` 只编译一次未修改的规则文件。见[实测与复现](docs/architecture.md#批量规则文件读取)。
+五个读取规则的命令都按 64 KiB 分块读取忽略规则文件，跨块处理 UTF-8、BOM 和 CRLF。批量命令会保留编译后的模式、有效规则原文及语法错误。超长非注释行仍需拼接，内存随有效规则和诊断数增长。`verify` 的 JSON 策略仍整份读取。`diff --scope` 只编译一次未修改的规则文件。见[实测与复现](docs/architecture.md#批量规则文件读取)。
 
 SDK 可以用 `RuleSet::from_chunks(...)` 同步送入已解码的文本块。读取失败时返回调用方的错误。用 `RuleSet::compose_shared(...)` 将单文件根规则集与 `RuleFileLocation` 配对，按目录层级重新编号。输入与输出共享模式数组，请只读使用并传入一致的 `EvalOptions`。示例见[分块编译测试](chunked_rules_test.mbt)。
 
@@ -284,11 +297,11 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --before examp
 
 默认 Git 模式下，字符类中的斜杠也会把规则限定到当前作用域，例如 `[!/]*.txt` 只匹配本层的文本文件。只有制表符的行是有效规则，会占用一个全局编号，后续规则编号可能与 0.1.28 不同。通用 Glob 和扁平模式保留原有处理。
 
-验证终点是对同一路径的「保留或忽略」结果。[固定用例](scripts/verify_gitignore.mjs)使用 `git check-ignore --no-index` 对照 CLI `filter` 和 `explain`，包括忽略大小写的回归用例。包含两种大小写模式下的 Git 元数据目录、混合大小写规则文件和子目录反选。标准 Windows 环境有 25 个场景、128 条路径，Ubuntu 另含字面制表符和反斜杠等场景，合计 28 个场景、144 条路径。CI 日志记录运行器的 Git 版本。
+固定用例的验证终点是同一路径的「保留或忽略」结果。[固定用例](scripts/verify_gitignore.mjs)使用 `git check-ignore --no-index` 对照 CLI `filter` 和 `explain`，包括忽略大小写的回归用例。包含两种大小写模式下的 Git 元数据目录、混合大小写规则文件和子目录反选。标准 Windows 环境有 25 个场景、128 条路径，Ubuntu 另含字面制表符和反斜杠等场景，合计 28 个场景、144 条路径。CI 日志记录运行器的 Git 版本。
 
 在 Git 模式开启 `--case-insensitive` 时，单独列出的字符与范围有区别。例如 `[A].txt` 不忽略 `a.txt` 或 `A.txt`，`[!A].txt` 会忽略两者。要匹配这两个名字，可以用 `a.txt` 或 `[a].txt`。普通字母、范围 `[A-Z]` 和 POSIX 类保持各自的匹配语义。反斜杠转义的大写字母也按字面与折叠后的输入比较。大小写折叠只针对 ASCII。通用 Glob、扁平模式和清单策略模式不采用这一 Git 特例。
 
-[固定种子生成器](dev/git_parity)用 MoonBit 生成多级目录、规则和文件，在临时 Git 仓库中分别设置 `core.ignoreCase=false` 和 `true`。每个种子创建 48 个独立作用域、144 份规则文件和 1,344 个候选文件。程序批量查询 Git，逐路径核对 CLI 筛选和 SDK 裁定，再比对完整求值与单路径解释。失败时打印种子、模式、路径和对应的规则文本，退出时清理临时目录。构建 JS 后，可在仓库根目录单独重放：
+[固定种子生成器](dev/git_parity)用 MoonBit 生成多级目录、规则和文件，在临时 Git 仓库中分别设置 `core.ignoreCase=false` 和 `true`。每个种子创建 48 个独立作用域、144 份规则文件和 1,344 个候选文件。程序批量查询 Git，逐路径核对 CLI 筛选和 SDK 裁定，再比对完整求值与单路径解释。开发分支还独立核对 Git 报告的生效规则文件和行号，包含反选、父目录阻断及无匹配情形。详见[交叉验证方法](docs/release-review.md#怎样独立验证)。失败时打印种子、模式、路径和对应的规则文本，退出时清理临时目录。构建 JS 后，可在仓库根目录单独重放：
 
 ```sh
 node _build/js/release/build/dev/git_parity/git_parity.js 20261218

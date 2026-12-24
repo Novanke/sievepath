@@ -705,7 +705,54 @@ try {
   assert.equal(spill.stdout, "");
   assert.equal(spill.stderr, "verify: spool full\n");
   assert.deepEqual(fs.readdirSync(scratch), []);
-  console.log("CLI verification passed (45 end-to-end scenarios).");
+  // 46. A sidecar never changes machine output, exit status or the scanned tree.
+  for (const [i, args, status] of [
+    [0, verifyArgs, 2], [1, [...verifyArgs, "--json"], 2], [2, whyArgs, 2],
+    [3, strictArgs, 0], [4, ["verify", many, "--policy", manyPolicy, "--json"], 2],
+  ]) {
+    const target = path.join(tmpRoot, "review-" + i + ".html");
+    const options = [...args, "--html", target];
+    const reference = checkManifest(args, status);
+    assert.equal(checkManifest(options, status), reference);
+    const html = fs.readFileSync(target, "utf8");
+    assert.ok(html.startsWith("<!doctype html>"));
+    assert.ok(html.includes(status === 2 ? "清单未通过" : "清单通过"));
+    assert.ok(!html.includes(tmpRoot));
+    if (i === 2) assert.ok(html.includes("pkg/.gitignore · 第 2 行"));
+    if (i === 4) {
+      assert.equal(html.match(/data-kind="ban"/g).length, 150);
+      assert.ok(html.includes("仅展示每类前 150 项"));
+      assert.equal(JSON.parse(reference).forbidden.length, 1024);
+    }
+    checkManifest(options, 1);
+    assert.equal(fs.readFileSync(target, "utf8"), html);
+  }
+  for (const [dest, more] of [
+    [path.join(releaseDir, "inside.html"), []],
+    [path.join(tmpRoot, "invalid.html"), ["--rules", broken]],
+    [path.join(tmpRoot, "duplicate.html"), ["--html", path.join(tmpRoot,"second.html")]],
+  ]) {
+    checkManifest([...verifyArgs, "--html", dest, ...more], 1);
+    assert.equal(fs.existsSync(dest), false);
+  }
+  assert.equal(fs.existsSync(path.join(tmpRoot,"second.html")), false);
+  assert.ok(!fs.readdirSync(tmpRoot).some(n=>n.startsWith(".sievepath-review-")));
+
+  // 47. Explicit help works without project inputs. It cannot mask a bad CI command.
+  for (const cmd of ["verify","audit","filter","explain","diff","demo"]) {
+    const help = runCli([cmd, "--help"]);
+    assert.equal(help.status, 0);
+    assert.ok(help.stdout.startsWith(cmd + " ") && help.stdout.includes("Exit 0"));
+  }
+  checkManifest([...verifyArgs, "--help"], 1);
+  const demoPage = path.join(tmpRoot, "demo.html");
+  const demo = runCli(["demo", "--html", demoPage]);
+  assert.equal(demo.status, 0, demo.stderr);
+  assert.match(demo.stdout, /Before\nFAIL .*After\nPASS /s);
+  assert.ok(fs.readFileSync(demoPage,"utf8").includes("9 个判定未变"));
+  assert.equal(runCli(["demo","--html",demoPage]).status, 1);
+  assert.equal(runCli(["demo","--html","--bad.html"]).status, 1);
+  console.log("CLI verification passed (47 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

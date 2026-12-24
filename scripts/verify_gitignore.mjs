@@ -237,11 +237,17 @@ function write(root, relative, content) {
   fs.writeFileSync(target, content, "utf8");
 }
 
+// Do not let the developer's repository or global excludes affect our fixtures.
+for (const key of Object.keys(process.env)) {
+  if (key.startsWith("GIT_")) delete process.env[key];
+}
+process.env.GIT_CONFIG_NOSYSTEM = "1";
 const version = run("git", ["--version"]).stdout.trim();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "sievepath-gitignore-"));
 try {
   const emptyExcludes = path.join(tmp, "empty-excludes");
   fs.writeFileSync(emptyExcludes, "");
+  process.env.GIT_CONFIG_GLOBAL = emptyExcludes;
 
   // The directory's filename lookup and Git's core.ignoreCase are independent.
   // Skip this extra fixture on case-folding POSIX volumes (outside the matrix).
@@ -327,6 +333,41 @@ try {
       assert.equal(explanation.decision.is_dir, false, "Explanation changed the entry type");
     }
   }
+
+  // Replay the actual rule edit shown in the demo. Git enumerates the files
+  // independently, without calling SievePath's traversal or its matcher.
+  const dir = path.join(tmp, "release");
+  const files = ["dist/app.js", "dist/app.js.map", "dist/debug.js", "config/prod.key",
+    ".env", "debug.log", "cache/build.tmp", "LICENSE", "README.md", "assets/icon.svg",
+    "assets/main.css", "src/index.mbt"];
+  for (const name of files) write(dir, name, "");
+  run("git", ["-C", dir, "init", "--quiet", "--template="]);
+  const page = path.join(tmp, "walkthrough.html");
+  const demo = run(process.execPath, [cli, "demo", "--html", page]).stdout;
+  const report = fs.readFileSync(page, "utf8");
+  const edit = report.match(/<pre>(.*?)<\/pre>/s)[1];
+  const lines = [...edit.matchAll(/<(del|ins|span)>..([^<]*)<\/\1>/gu)];
+  assert.equal(lines.length, 8);
+  const snapshots = ["ins", "del"].map(skip => {
+    const rules = lines.filter(m => m[1] !== skip).map(m => m[2]);
+    write(dir, ".gitignore", rules.join("\n") + "\n");
+    const listed = run("git", ["-C",dir,"-c","core.excludesFile="+emptyExcludes,
+      "ls-files","--others","--exclude-standard","-z"]).stdout.split("\0");
+    return new Set(listed.filter(name => name && name !== ".gitignore"));
+  });
+  const [before, after] = snapshots;
+  const expected = files.filter(name => before.has(name) !== after.has(name))
+    .map(name => [name,before.has(name) ? "纳入" : "忽略",after.has(name) ? "纳入" : "忽略"]);
+  const rows = [...report.matchAll(/<tr><td><code>([^<]*)<\/code><\/td><td>([^<]*)<\/td><td>([^<]*)<\/td><\/tr>/g)];
+  assert.deepEqual(rows.map(m => m.slice(1)).sort(), expected.sort());
+  for (const [i, set] of snapshots.entries()) {
+    const missing = ["LICENSE","dist/app.js"].filter(f => !set.has(f)).length;
+    const banned = [".env","config/prod.key"].filter(f => set.has(f)).length;
+    const status = missing || banned ? "FAIL" : "PASS";
+    const summary = status + " included=" + set.size + " ignored=" + (files.length-set.size);
+    assert.ok(demo.includes((i ? "After\n" : "Before\n") + summary + " missing=" + missing + " forbidden=" + banned));
+  }
+  console.log("Demo replay passed against git ls-files for two 12-file snapshots.");
 
   const total = cases.reduce((count, fixture) => count + fixture.files.length, 0);
   console.log(`Git ignore parity passed for ${cases.length} scenarios and ${total} paths (${version}).`);

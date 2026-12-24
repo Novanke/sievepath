@@ -111,11 +111,14 @@ fn print_usage() -> Unit {
     #|sievepath - ReDoS-free glob & hierarchical ignore engine CLI
     #|
     #|Usage:
-    #|  sievepath verify [dir] --policy <file.json> [--strict-contents] [--explain] [--ignore-name <name> | --rules <file>] [--flat] [--case-insensitive] [--json]
+    #|  sievepath verify [dir] --policy <file.json> [--strict-contents] [--explain] [--html <new.html>] [--ignore-name <name> | --rules <file>] [--flat] [--case-insensitive] [--json]
+    #|  sievepath demo [--html <new.html>]
     #|  sievepath filter <dir> [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--show-ignored] [--json]
     #|  sievepath explain <dir> <path> [--is-dir] [--ignore-name <name>] [--rules <file>] [--flat] [--case-insensitive] [--json]
     #|  sievepath audit <path...> [--independent] [--ignore-name <name>] [--flat] [--case-insensitive] [--strict] [--json]
     #|  sievepath diff --before <file> --after <file> --dir <dir> [--scope <relative-dir>] [--deny-include <glob>] [--deny-ignore <glob>] [--flat] [--case-insensitive] [--json]
+    #|
+    #|Run sievepath <command> --help for an example and exit codes.
   println(help)
 }
 
@@ -595,7 +598,11 @@ fn main {
     print_usage()
     return
   }
+  if args.length() == 2 && args[1] == "--help" && command_help(args[0]) {
+    return
+  }
   let code = match args[0] {
+    "demo" => run_demo(args)
     "verify" => run_verify(args)
     "filter" => run_filter(args)
     "explain" => run_explain(args)

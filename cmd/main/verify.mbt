@@ -10,14 +10,18 @@ priv struct VerifyPlan {
   ignore_name : String
   rules_override : String
   options : @sieve.EvalOptions
+  policy_path : String
   policy : @sieve.ManifestPolicy
   as_json : Bool
   explain : Bool
+  html : String?
+  strict : Bool
 }
 
 ///|
 fn prepare_verify(args : Array[String]) -> Result[VerifyPlan, String] {
   let mut root = ""
+  let mut html = None
   let mut policy_path = ""
   let mut ignore_name = ".gitignore"
   let mut rules_override = ""
@@ -33,12 +37,17 @@ fn prepare_verify(args : Array[String]) -> Result[VerifyPlan, String] {
     }
     seen[option] = true
     match option {
-      "--policy" | "--ignore-name" | "--rules" => {
+      "--policy" | "--ignore-name" | "--rules" | "--html" => {
         if !has_option_value(args, i) {
           return Err("missing value for " + option)
         }
         i += 1
-        if option == "--policy" {
+        if option == "--html" {
+          if !valid_report_name(args[i]) {
+            return Err("--html expects a new .html file")
+          }
+          html = Some(args[i])
+        } else if option == "--policy" {
           policy_path = args[i]
         } else if option == "--rules" {
           rules_override = args[i]
@@ -82,6 +91,7 @@ fn prepare_verify(args : Array[String]) -> Result[VerifyPlan, String] {
     ignore_name,
     rules_override,
     options,
+    policy_path,
     policy: if seen.contains("--strict-contents") {
       policy.with_strict_contents()
     } else {
@@ -89,13 +99,25 @@ fn prepare_verify(args : Array[String]) -> Result[VerifyPlan, String] {
     },
     as_json,
     explain: seen.contains("--explain"),
+    html,
+    strict: seen.contains("--strict-contents"),
   })
 }
 
 ///|
 fn run_verify(args : Array[String]) -> Int32 {
-  let { root, ignore_name, rules_override, options, policy, as_json, explain, } = match
-    prepare_verify(args) {
+  let {
+    root,
+    ignore_name,
+    rules_override,
+    options,
+    policy,
+    policy_path,
+    as_json,
+    explain,
+    html,
+    strict,
+  } = match prepare_verify(args) {
     Err(error) => return verify_error(error)
     Ok(plan) => plan
   }
@@ -114,26 +136,64 @@ fn run_verify(args : Array[String]) -> Int32 {
       }
     })
     let mut first = true
-    let result = policy.check_batches(rules, batches, explain~, hit => {
-      if as_json {
-        if !first {
-          spool.append(0, ",")
+    let preview = []
+    let result = policy.check_batches(
+      rules,
+      batches,
+      explain=explain || html is Some(_),
+      hit => {
+        if html is Some(_) && preview.length() < review_limit {
+          preview.push(hit)
         }
-        spool.append(0, hit.to_json_string())
-      } else {
-        spool.append(0, "\n" + hit.to_text())
-      }
-      first = false
-    })
+        if as_json {
+          if !first {
+            spool.append(0, ",")
+          }
+          spool.append(0, hit.to_json_string())
+        } else {
+          spool.append(0, "\n" + hit.to_text())
+        }
+        first = false
+      },
+    )
     let check = match result {
       Err(error) => return verify_error(error)
       Ok(value) => value
     }
-    // No stdout before the last batch passes input validation.
+    if html is Some(destination) {
+      let context = review_context(
+        root, policy_path, ignore_name, rules_override, options,
+      )
+      let page = review_document([
+        review_panel(
+          check.summary,
+          check.missing_details.unwrap(),
+          preview,
+          strict~,
+          extra="",
+          context~,
+        ),
+      ])
+      let error = save_review(destination, page, root)
+      if error != "" {
+        return verify_error(error)
+      }
+    }
+    // HTML uses the detailed evidence without altering the requested stdout.
     let chunks = if as_json {
-      check.json_chunks(spool.chunks(0))
+      if explain {
+        check.json_chunks(spool.chunks(0))
+      } else {
+        check.summary.json_chunks(spool.chunks(0))
+      }
     } else {
-      Iter::singleton(check.to_text()).concat(spool.chunks(0))
+      Iter::singleton(
+        if explain {
+          check.to_text()
+        } else {
+          check.summary.to_text()
+        },
+      ).concat(spool.chunks(0))
     }
     spool.schedule(() => {
       spool.publish(() => chunks.next().unwrap_or(""), true)
