@@ -12,9 +12,9 @@
 
 | 验收项 | 0.1.38 复核入口 | 核查重点 |
 | --- | --- | --- |
-| 1. MoonBit 与编译器 | [模块清单](../moon.mod) · `moon version --all` | 75 个 MoonBit 源文件，含测试、示例和开发工具。无第三方包依赖。本地使用 moonc v1.0.0-rc1+3c0520448，CI 检查不低于 1.0.0-rc1 |
+| 1. MoonBit 与编译器 | [模块清单](../moon.mod) · `moon version --all` | 75 个 MoonBit 源文件，含测试、示例和开发工具。无第三方包依赖。本地验证 moonc v1.0.0-rc1+3c0520448 和 v1.0.0-rc3+59b6157b9。CI 检查不低于 1.0.0-rc1 |
 | 2. 公开仓库与记录 | [提交历史](https://github.com/Novanke/sievepath/commits/v0.1.38/) · [版本差异](https://github.com/Novanke/sievepath/compare/v0.1.37...v0.1.38) | 核对标签、修复记录与对应 CI 的提交号 |
-| 3. 源码结构与功能 | [公开接口](../pkg.generated.mbti) · [架构](architecture.md) · [报告实现](../cmd/main/review.mbt) | 根包负责判定和解释，报告消费同一份检查结果。SDK 公开签名与 v0.1.37 一致 |
+| 3. 源码结构与功能 | [公开接口](../pkg.generated.mbti) · [架构](architecture.md) · [报告实现](../cmd/main/review.mbt) | 根包负责判定和解释，报告消费同一份检查结果。公开函数签名与 v0.1.37 一致。三个仅含私有字段的类型改为不透明类型 |
 | 4. 可复现文档 | [安装与使用](../README.md#安装方式) · `node scripts/verify_readme.mjs` | 双后端运行 README 示例，检查命令、输出、许可和版本 |
 | 5. 持续集成 | [工作流](../.github/workflows/ci.yml) · [公开运行记录](https://github.com/Novanke/sievepath/actions/workflows/ci.yml) | Ubuntu 与 Windows 运行格式、接口、双后端检查、测试、发布构建与真实 Git 对照 |
 | 6. 可运行示例 | [三个 SDK 示例](../examples) · [离线演示](release-review.md) | 两个后端共六次 SDK 运行。演示显示违规到通过，Git 独立重放三处变化 |
@@ -32,6 +32,10 @@ moon run app --target js --release --deny-warn
 ```
 
 两个后端都应正常退出，输出包含 `glob hit: true`、`Verdict: ignored`、`[error][unreachable_negation]` 和 `FAIL included=2 ignored=1 missing=1 forbidden=1`。示例特意设置了违规路径。实际流水线用 `verify` 的退出码决定是否放行。
+
+### 工具链兼容性
+
+首次 CI 在 `moon info` 的文件差异检查失败。用临时安装的 `moon 0.1.20261218`、`moonc v1.0.0-rc3+59b6157b9` 复现新版生成文件的首行变更。随后 `--deny-warn` 检出了 `pub_struct_all_private`。`ImpactGuard`、`ManifestPolicy`、`RuleCache` 在接口文件中现在显示为 `type`，字段依旧不可从包外访问，保留原有构造函数和方法。CI 仍逐字核对所有接口文件，并拒绝编译警告。
 
 ### 交叉验证边界
 

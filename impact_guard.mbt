@@ -1,9 +1,9 @@
 ///|
 /// Compile once and check multiple batches. Globs apply to changed paths only.
-pub struct ImpactGuard {
-  priv ignored : Array[CompiledRule]
-  priv included : Array[CompiledRule]
-  priv case_sensitive : Bool
+struct ImpactGuard {
+  ignored : Array[CompiledRule]
+  included : Array[CompiledRule]
+  case_sensitive : Bool
 }
 
 ///|

@@ -1,9 +1,9 @@
 ///|
 /// Reusable positive globs for the final set of included files.
-pub struct ManifestPolicy {
-  priv required : Array[CompiledRule]
-  priv forbidden : Array[CompiledRule]
-  priv strict_contents : Bool
+struct ManifestPolicy {
+  required : Array[CompiledRule]
+  forbidden : Array[CompiledRule]
+  strict_contents : Bool
 }
 
 ///|

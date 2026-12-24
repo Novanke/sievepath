@@ -1,4 +1,4 @@
-// Generated using `moon info`, DON'T EDIT IT
+// Generated file, DON'T EDIT IT
 package "Novanke/sievepath"
 
 import {
@@ -192,9 +192,7 @@ pub(all) struct ImpactCounts {
   newly_included : Int32
 }
 
-pub struct ImpactGuard {
-  // private fields
-}
+type ImpactGuard
 pub fn ImpactGuard::check(Self, ImpactReport) -> Result[Array[ImpactRisk], String]
 pub fn ImpactGuard::new(deny_ignore? : Array[String], deny_include? : Array[String], case_sensitive? : Bool) -> Result[Self, String]
 
@@ -230,9 +228,7 @@ pub struct ManifestCheck {
 pub fn ManifestCheck::json_chunks(Self, Iter[String]) -> Iter[String]
 pub fn ManifestCheck::to_text(Self) -> String
 
-pub struct ManifestPolicy {
-  // private fields
-}
+type ManifestPolicy
 pub fn ManifestPolicy::check_batches(Self, RuleSet, Iter[Array[PathEntry]], (ForbiddenFile) -> Unit, explain? : Bool) -> Result[ManifestCheck, String]
 pub fn ManifestPolicy::from_json_string(String) -> Result[Self, String]
 pub fn ManifestPolicy::new(required? : Array[String], forbidden? : Array[String]) -> Result[Self, String]
@@ -355,9 +351,7 @@ pub(all) enum RuleAction {
   Include
 }
 
-pub struct RuleCache {
-  // private fields
-}
+type RuleCache
 pub fn RuleCache::audit(Self) -> AuditReport
 pub fn RuleCache::explain_detailed(Self, String, is_dir? : Bool) -> Result[ExplainDetail, PathError]
 pub fn RuleCache::filter_paths(Self, Array[String]) -> FilterReport

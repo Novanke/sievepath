@@ -47,7 +47,7 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 环境要求
 
-- **MoonBit 编译器**：`moonc >= 1.0.0-rc1`（本地开发与 CI 实测通过 `v1.0.0-rc1`）
+- **MoonBit 编译器**：`moonc >= 1.0.0-rc1`（本地验证 `v1.0.0-rc1` 和 `v1.0.0-rc3`）
 - **Node.js**：`>= 22.16`（仅运行 JavaScript 后端产物与离线 CLI 时需要）
 - **Git** 用于检出源码、检查接口变更和运行对照测试。SDK 和 CLI 运行时无需 Git。
 
@@ -341,7 +341,7 @@ dist/**
 
 ## 完整验证与复现
 
-在仓库根目录执行以下命令即可完整复现与 CI 一致的检查、测试、双后端构建、示例运行与真实目录 CLI 校验：
+在仓库根目录执行以下命令。0.1.38 的接口文件由 `moonc v1.0.0-rc3` 所在的工具链生成。要逐字复核 `moon info` 输出，请使用同版工具链。rc1 支持构建和运行，但生成的 `.mbti` 首行注释不同，严格的 Git 差异检查会报告这处差异。
 
 ```sh
 moon version --all

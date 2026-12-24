@@ -16,8 +16,8 @@ priv struct RuleGeneration {
 
 ///|
 /// In-memory incremental compiler for one project and one set of options.
-pub struct RuleCache {
-  priv mut generation : RuleGeneration
+struct RuleCache {
+  mut generation : RuleGeneration
 }
 
 ///|
