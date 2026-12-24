@@ -5,17 +5,19 @@
 
 `sievepath` 是一个零第三方依赖的 MoonBit 路径匹配与多层级联忽略规则引擎，支持 **Wasm GC** 与 **JavaScript** 双后端，并提供开箱即用的离线命令行工具。
 
-[v0.1.37 发布说明](https://github.com/Novanke/sievepath/releases/tag/v0.1.37) · [验收与复现](docs/acceptance.md) · [开发过程与 AI 使用](docs/AI_USAGE.md) · [版本记录](CHANGELOG.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath)
+[v0.1.38 更新说明](CHANGELOG.md#0138--2026-12-24) · [验收与复现](docs/acceptance.md) · [开发过程与 AI 使用](docs/AI_USAGE.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath)
 
 [贡献指南](CONTRIBUTING.md) · [开发路线图](ROADMAP.md) · [反馈问题或建议](https://github.com/Novanke/sievepath/issues/new/choose)
 
-发布前检查必需文件和禁止文件，请直接看 [verify 用法](#发布清单检查)。
+打包前漏了文件，或混入了禁止发布的文件？先运行下方示例，再用 [verify](#发布清单检查) 检查自己的目录。已有 MoonBit 项目可直接[安装 SDK](#安装方式)。
 
-## 离线排查预览（开发分支）
+## 快速体验
 
-在含有 `cmd/main/demo.mbt` 的源码目录运行下面两条命令。需要 MoonBit 与 Node.js。这些新命令尚未包含在下方的 v0.1.37 安装示例中。
+准备 [MoonBit、Node.js 和 Git](#环境要求)。首次运行时选择一个新目录和未使用的 HTML 文件名。
 
 ```sh
+git clone --branch v0.1.38 --depth 1 https://github.com/Novanke/sievepath.git
+cd sievepath
 moon run cmd/main --target js -- demo --html ../walkthrough.html
 moon run cmd/main --target js -- verify --help
 ```
@@ -24,13 +26,9 @@ moon run cmd/main --target js -- verify --help
 
 检查自己的发布目录时使用 [verify 离线报告](docs/release-review.md)。为每份报告选择扫描目录外的新文件名，已有文件不会被覆盖。
 
-## 快速体验
-
-适合在打包或 CI 前确认哪些文件会被排除、哪些会意外进入发布包。安装下方工具链后，运行内置示例即可离线比较两套规则，无需准备测试目录。工具只分析规则和路径，不下载或发布文件。
+若只需要在终端比较两套规则，可在同一个源码目录运行 SDK 示例。
 
 ```sh
-git clone --branch v0.1.37 --depth 1 https://github.com/Novanke/sievepath.git
-cd sievepath
 moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 ```
 
@@ -38,11 +36,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 核心能力
 
-除了基础的 Glob / `.gitignore` 布尔匹配外，`sievepath` 聚焦真实工程中最常遇到的四个痛点：
+除了基础的 Glob / `.gitignore` 布尔匹配外，`sievepath` 聚焦真实工程中的五种任务。
 1. **杜绝回溯灾难（ReDoS-Free）**：段内通配（`*`, `?`, `[a-z]`, `[!0-9]`）与跨目录通配（`**`）均采用滚动布尔动态规划（Thompson NFA 前沿）实现，最坏时间复杂度严格多项式受控，免疫指数级回溯卡死。
 2. **多层级联作用域与父目录剪枝**。按目录深度合并多份规则文件，默认按下文定义的 Git 忽略规则范围求值。关闭剪枝（`prune_ignored_dirs=false`）后，可以为打包清单启用扁平反选。
 3. **决策归因追踪（Explain）**：回答“为什么某文件被忽略或保留”，列出完整规则命中链、被覆盖的先前规则，以及因父目录剪枝而失效的否定规则（`blocked_negations`）。
 4. **静态规则审计（Audit）与变更影响分析（Diff）**：在修改或合入忽略文件前，静态发现不可达否定规则、遮蔽/重复死规则、语法错误与反斜杠路径分隔符陷阱，并对照真实目录树量化新旧规则的精确影响差异。
+5. **发布清单验证（Verify）**。检查筛选后缺失的必需文件和误带的禁止文件，输出文本、JSON 或独立的离线 HTML 报告。
 
 ---
 
@@ -56,12 +55,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.37`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.38`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.37
+moon add Novanke/sievepath@0.1.38
 mkdir app
 ```
 
@@ -128,7 +127,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.37 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.38 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -188,6 +187,14 @@ CLI 读取的规则文件必须是无 NUL 字节的 UTF-8 文本。五个命令�
 ```sh
 node _build/js/release/build/cmd/main/main.js verify . --policy docs/release-policy.json --json
 ```
+
+需要看具体原因时，在扫描目录外保存报告。命令仍向标准输出写入完整 JSON。
+
+```sh
+node _build/js/release/build/cmd/main/main.js verify . --policy docs/release-policy.json --strict-contents --explain --json --html ../release-review.html
+```
+
+用浏览器打开 `../release-review.html`，可按路径、模式和规则筛选问题并打印。HTML 每类最多展示 150 项。报告可能包含路径和规则原文，分享前请脱敏。写出要求目标目录可写且支持硬链接。已存在的文件和扫描树内的目标会被拒绝。返回 0 表示清单通过，2 表示违规，1 表示输入或写出错误。详见[报告边界与独立验证](docs/release-review.md)。
 
 [示例策略](docs/release-policy.json) 可按项目修改。下例适用于前端发布目录。
 
@@ -301,7 +308,7 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --before examp
 
 在 Git 模式开启 `--case-insensitive` 时，单独列出的字符与范围有区别。例如 `[A].txt` 不忽略 `a.txt` 或 `A.txt`，`[!A].txt` 会忽略两者。要匹配这两个名字，可以用 `a.txt` 或 `[a].txt`。普通字母、范围 `[A-Z]` 和 POSIX 类保持各自的匹配语义。反斜杠转义的大写字母也按字面与折叠后的输入比较。大小写折叠只针对 ASCII。通用 Glob、扁平模式和清单策略模式不采用这一 Git 特例。
 
-[固定种子生成器](dev/git_parity)用 MoonBit 生成多级目录、规则和文件，在临时 Git 仓库中分别设置 `core.ignoreCase=false` 和 `true`。每个种子创建 48 个独立作用域、144 份规则文件和 1,344 个候选文件。程序批量查询 Git，逐路径核对 CLI 筛选和 SDK 裁定，再比对完整求值与单路径解释。开发分支还独立核对 Git 报告的生效规则文件和行号，包含反选、父目录阻断及无匹配情形。详见[交叉验证方法](docs/release-review.md#怎样独立验证)。失败时打印种子、模式、路径和对应的规则文本，退出时清理临时目录。构建 JS 后，可在仓库根目录单独重放：
+[固定种子生成器](dev/git_parity)用 MoonBit 生成多级目录、规则和文件，在临时 Git 仓库中分别设置 `core.ignoreCase=false` 和 `true`。每个种子创建 48 个独立作用域、144 份规则文件和 1,344 个候选文件。程序批量查询 Git，逐路径核对 CLI 筛选和 SDK 裁定，再比对完整求值与单路径解释。0.1.38 还独立核对 Git 报告的生效规则文件和行号，包含反选、父目录阻断及无匹配情形。详见[交叉验证方法](docs/release-review.md#怎样独立验证)。失败时打印种子、模式、路径和对应的规则文本，退出时清理临时目录。构建 JS 后，可在仓库根目录单独重放：
 
 ```sh
 node _build/js/release/build/dev/git_parity/git_parity.js 20261218
@@ -410,7 +417,8 @@ sievepath/
 ├── format.mbt             # 确定性 RFC 8259 JSON 与终端可读文本格式化器
 ├── *_test.mbt             # 覆盖核心功能与边界压力的完整黑盒测试套件
 ├── examples/              # filter_sdk / audit_sdk / impact_sdk 三个双后端可运行示例
-├── cmd/main/              # 纯 MoonBit Node.js 离线 CLI 工具
+├── cmd/main/              # MoonBit CLI、离线报告与 Node.js 适配
+├── dev/git_cases/         # 双后端 SDK 和真实 Git 共用的固定用例
 ├── dev/git_parity/        # 固定种子生成目录与规则，批量对照真实 Git
 ├── dev/benchmark_filter/  # 真实目录性能与输出对照的 MoonBit 驱动
 ├── scripts/               # CLI 端到端验证和 Git 差异测试

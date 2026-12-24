@@ -1,10 +1,49 @@
 # SievePath 验收与复现
 
-## v0.1.37 验收速查
+## v0.1.38 验收速查
+
+[标签源码](https://github.com/Novanke/sievepath/tree/v0.1.38) · [更新说明](../CHANGELOG.md) · [完整验证命令](../README.md#完整验证与复现) · [开发与 AI 使用说明](AI_USAGE.md)
+
+### 从一个漏发案例开始
+
+在 v0.1.38 源码根目录运行 `moon run cmd/main --target js -- demo --html ../walkthrough.html`，文件名须未被占用。用浏览器打开报告，核对 `dist/app.js` 被父目录剪枝阻断的证据。切换到「修复后」，确认该文件被重新纳入，`.env`、`config/prod.key` 被排除。示例始终使用同一组 12 个文件名。要检查自己的目录，请运行 [verify](release-review.md#用实际目录检查)。
+
+### 九项要求与复核方法
+
+| 验收项 | 0.1.38 复核入口 | 核查重点 |
+| --- | --- | --- |
+| 1. MoonBit 与编译器 | [模块清单](../moon.mod) · `moon version --all` | 75 个 MoonBit 源文件，含测试、示例和开发工具。无第三方包依赖。本地使用 moonc v1.0.0-rc1+3c0520448，CI 检查不低于 1.0.0-rc1 |
+| 2. 公开仓库与记录 | [提交历史](https://github.com/Novanke/sievepath/commits/v0.1.38/) · [版本差异](https://github.com/Novanke/sievepath/compare/v0.1.37...v0.1.38) | 核对标签、修复记录与对应 CI 的提交号 |
+| 3. 源码结构与功能 | [公开接口](../pkg.generated.mbti) · [架构](architecture.md) · [报告实现](../cmd/main/review.mbt) | 根包负责判定和解释，报告消费同一份检查结果。SDK 公开签名与 v0.1.37 一致 |
+| 4. 可复现文档 | [安装与使用](../README.md#安装方式) · `node scripts/verify_readme.mjs` | 双后端运行 README 示例，检查命令、输出、许可和版本 |
+| 5. 持续集成 | [工作流](../.github/workflows/ci.yml) · [公开运行记录](https://github.com/Novanke/sievepath/actions/workflows/ci.yml) | Ubuntu 与 Windows 运行格式、接口、双后端检查、测试、发布构建与真实 Git 对照 |
+| 6. 可运行示例 | [三个 SDK 示例](../examples) · [离线演示](release-review.md) | 两个后端共六次 SDK 运行。演示显示违规到通过，Git 独立重放三处变化 |
+| 7. 核心路径测试 | [独立验证方法](release-review.md#怎样独立验证) · [覆盖率口径](#覆盖率如何解读) | Windows 本地 Wasm GC 113/113，JS 138/138，CLI 47 个场景。根包覆盖率 95.98%，CI 下限 94% |
+| 8. Mooncakes | [版本文档](https://mooncakes.io/docs/Novanke/sievepath@0.1.38) · [注册表元数据](https://mooncakes.io/api/v0/manifest/Novanke/sievepath@0.1.38) | 检查模块名、精确版本和构建状态，按下节在仓库外调用 |
+| 9. 许可与来源 | [Apache-2.0 正文](../LICENSE) · [实现来源](../README.md#相关工具与实现来源) | 许可全文摘要、清单及 README 一致性由脚本检查。Git 仅作为语义基准和测试工具 |
+
+### 全新工程验证
+
+在仓库外的空目录执行 [README 安装与完整示例](../README.md#安装方式)。固定使用 `moon add Novanke/sievepath@0.1.38`。确认 `moon.mod` 依赖版本与安装目录内模块版本一致，且无本地路径替代。分别运行以下命令。
+
+```sh
+moon run app --target wasm-gc --release --deny-warn
+moon run app --target js --release --deny-warn
+```
+
+两个后端都应正常退出，输出包含 `glob hit: true`、`Verdict: ignored`、`[error][unreachable_negation]` 和 `FAIL included=2 ignored=1 missing=1 forbidden=1`。示例特意设置了违规路径。实际流水线用 `verify` 的退出码决定是否放行。
+
+### 交叉验证边界
+
+- [固定用例](../dev/git_cases)在两种后端各检查 26 个场景、134 条路径。真实目录测试还依赖平台行为，Windows 上共 25 个场景、128 条路径。两组有重叠，不能相加。
+- [种子重放](../dev/git_parity)分别核对 Git 判定与生效规则文件、行号。三个种子、两种大小写模式共 8,064 组，差异为 0。[清单真值表](../manifest_oracle_test.mbt)另覆盖 864 组组合，预期值来自目录状态。
+- HTML 是便于人读的摘要，每类最多 150 项。完整结果保留在 CLI 和 JSON。报告不写入被检查的目录，也不会覆盖目标文件。它只根据路径检查，不分析文件内容。
+
+## v0.1.37 历史基线
 
 [发布说明](https://github.com/Novanke/sievepath/releases/tag/v0.1.37) · [标签源码 764867e](https://github.com/Novanke/sievepath/tree/v0.1.37) · [Mooncakes 0.1.37](https://mooncakes.io/docs/Novanke/sievepath@0.1.37) · [完整验证命令](../README.md#完整验证与复现)
 
-想直接试用 SDK，可按[全新工程验证](#全新工程验证)操作。想核对一次真实的规则修复，可从[固定种子对照](#0132-固定种子-git-对照--2026-12-18)开始。
+想直接试用 SDK，可按[当时的安装记录](#0137-全新工程验证)操作。想核对一次真实的规则修复，可从[固定种子对照](#0132-固定种子-git-对照--2026-12-18)开始。
 
 | 验收项 | v0.1.37 的证据 | 复核入口 |
 | --- | --- | --- |
@@ -17,7 +56,7 @@
 
 统计快照取自 2026-12-22 补充文档之前。当时 Mooncakes 显示模块累计下载 242 次，该数字不代表独立用户数。文件数和行数按标签内的物理行统计，包含注释和空行，末尾换行不额外计一行。根包统计只含仓库根目录的非测试 `.mbt` 文件。完整克隆后用 `git rev-list --count v0.1.37` 核对提交数。
 
-## 全新工程验证
+## 0.1.37 全新工程验证
 
 2026-12-22 在 Windows 上的仓库外创建临时工程。首次安装命中本地缓存。为了核实注册表中的包，另建工程并单独为 `moon add` 指定空的临时 `MOON_HOME`，确认重新克隆索引并下载指定版本。包内 97 个文件逐一与标签中的 Git 文件对象匹配。未打包的 6 个文件是 Git 配置、忽略列表、CI 工作流及三份问题模板。
 
@@ -64,11 +103,11 @@ FAIL included=2 ignored=1 missing=1 forbidden=1
 
 在 Git 检出目录根部执行 `node scripts/coverage.mjs`。脚本将当前工作树的 MoonBit 源文件和包清单复制到独立临时目录，运行 `moon test --target js --enable-coverage --deny-warn`，再用 `moon coverage report -f summary` 生成全仓及两个包的报告。旧目录中的跟踪文件可能冲突，因此每次都重新采集，结束后清理。CI 将表格和逐文件明细写入 GitHub Actions 任务摘要。
 
-| JS 单测行覆盖范围 | 0.1.33 | 0.1.34 | 0.1.37 | 保护条件 |
-| --- | ---: | ---: | ---: | --- |
-| 核心库 | 1,886/1,987 (94.92%) | 1,904/1,987 (95.82%) | 2,028/2,116 (95.84%) | 低于 94% 失败 |
-| CLI 包 | 72/602 (11.96%) | 359/616 (58.28%) | 397/655 (60.61%) | 报告 |
-| 全仓 | 1,958/3,570 (54.85%) | 2,263/3,584 (63.14%) | 2,425/3,752 (64.63%) | 报告 |
+| JS 单测行覆盖范围 | 0.1.33 | 0.1.34 | 0.1.37 | 0.1.38 | 保护条件 |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 核心库 | 1,886/1,987 (94.92%) | 1,904/1,987 (95.82%) | 2,028/2,116 (95.84%) | 2,031/2,116 (95.98%) | 低于 94% 失败 |
+| CLI 包 | 72/602 (11.96%) | 359/616 (58.28%) | 397/655 (60.61%) | 526/844 (62.32%) | 报告 |
+| 全仓 | 1,958/3,570 (54.85%) | 2,263/3,584 (63.14%) | 2,425/3,752 (64.63%) | 2,558/3,962 (64.56%) | 报告 |
 
 核心库下限从 0.1.34 起设为 94%。判定直接使用命中行数和总行数，显示百分比的舍入不影响结果。测试失败、报告无法解析或分母为零也会阻止检查通过。本地将脚本副本的阈值临时调到 96% 验证了失败路径。
 

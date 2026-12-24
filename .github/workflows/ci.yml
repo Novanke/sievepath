@@ -85,9 +85,9 @@ jobs:
           node scripts/verify_cli.mjs
       - name: Verify README examples and Apache-2.0 license
         run: node scripts/verify_readme.mjs
-      - name: Compare default ignore decisions with Git
+      - name: Compare fixed cases and replay offline review with Git
         run: node scripts/verify_gitignore.mjs
-      - name: Compare seeded trees with Git in both case modes
+      - name: Compare decisions and rule sources with Git in both case modes
         shell: bash
         run: |
           for seed in 20261218 42 314159; do
