@@ -1,0 +1,5 @@
+import {
+  "Novanke/sievepath" @sieve,
+} for "wbtest"
+
+pkgtype(kind: "executable")
