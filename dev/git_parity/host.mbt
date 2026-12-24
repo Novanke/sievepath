@@ -34,15 +34,16 @@ extern "js" fn write(root : String, rel : String, contents : String) -> Unit =
   #| }
 
 ///|
-extern "js" fn git_ignored(
+extern "js" fn git_query(
   root : String,
   input : String,
   fold : Bool,
+  verbose : Bool,
 ) -> String =
-  #| (root, input, fold) => {
+  #| (root, input, fold, verbose) => {
   #|   const r = require("node:child_process").spawnSync("git",
   #|     ["-c", "core.excludesFile=.git/empty-excludes", "-c", "core.ignoreCase="+!!fold,
-  #|      "check-ignore", "--no-index", "-z", "--stdin"], {cwd:root, input, encoding:"utf8"});
+  #|      "check-ignore", "--no-index", ...(verbose ? ["-v","-n"] : []), "-z", "--stdin"], {cwd:root, input, encoding:"utf8"});
   #|   if (r.error || ![0,1].includes(r.status)) throw r.error ?? Error(r.stderr);
   #|   return r.stdout;
   #| }
