@@ -787,9 +787,10 @@ try {
       }
     }
   } else {
-    writeFile("literal/*.ignore", "private.log\n");
-    writeFile("literal/private.log", "");
-    const literalName = runCli(["filter", path.join(tmpRoot, "literal"), "--ignore-name", "*.ignore"]);
+    const literalDir = fs.mkdtempSync(path.join(tmpRoot, "literal-name-"));
+    fs.writeFileSync(path.join(literalDir, "*.ignore"), "private.log\n");
+    fs.writeFileSync(path.join(literalDir, "private.log"), "");
+    const literalName = runCli(["filter", literalDir, "--ignore-name", "*.ignore"]);
     assert.equal(literalName.status, 0, literalName.stderr);
     assert.equal(literalName.stdout.trim(), "*.ignore");
   }
