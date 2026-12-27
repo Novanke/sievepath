@@ -5,7 +5,7 @@
 
 `sievepath` 是一个零第三方依赖的 MoonBit 路径匹配与多层级联忽略规则引擎，支持 **Wasm GC** 与 **JavaScript** 双后端，并提供开箱即用的离线命令行工具。
 
-[v0.1.38 更新说明](CHANGELOG.md#0138--2026-12-24) · [验收与复现](docs/acceptance.md) · [开发过程与 AI 使用](docs/AI_USAGE.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath)
+[v0.1.39 更新说明](CHANGELOG.md#0139--2026-12-27) · [验收与复现](docs/acceptance.md) · [开发过程与 AI 使用](docs/AI_USAGE.md) · [Mooncakes](https://mooncakes.io/docs/Novanke/sievepath@0.1.39)
 
 [贡献指南](CONTRIBUTING.md) · [开发路线图](ROADMAP.md) · [反馈问题或建议](https://github.com/Novanke/sievepath/issues/new/choose)
 
@@ -16,7 +16,7 @@
 准备 [MoonBit、Node.js 和 Git](#环境要求)。首次运行时选择一个新目录和未使用的 HTML 文件名。
 
 ```sh
-git clone --branch v0.1.38 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.39 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 moon run cmd/main --target js -- demo --html ../walkthrough.html
 moon run cmd/main --target js -- verify --help
@@ -55,12 +55,12 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 安装方式
 
-已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.38`。从零开始试用 SDK 时，先在仓库外新建一个工程。
+已有项目可在模块根目录直接运行 `moon add Novanke/sievepath@0.1.39`。从零开始试用 SDK 时，先在仓库外新建一个工程。
 
 ```sh
 moon new --user demo sieve_demo
 cd sieve_demo
-moon add Novanke/sievepath@0.1.38
+moon add Novanke/sievepath@0.1.39
 mkdir app
 ```
 
@@ -127,7 +127,7 @@ moon run app --target js --release --deny-warn
 下文的三个内置示例、CLI 和完整验证命令在 SievePath 源码仓库根目录执行。可在新目录中检出与安装包对应的版本。
 
 ```sh
-git clone --branch v0.1.38 --depth 1 https://github.com/Novanke/sievepath.git
+git clone --branch v0.1.39 --depth 1 https://github.com/Novanke/sievepath.git
 cd sievepath
 ```
 
@@ -259,7 +259,7 @@ node _build/js/release/build/cmd/main/main.js audit --independent examples/cli/b
 
 扫描选项 `--ignore-name` 只接受文件名，例如 `.gitignore`。传入 `./.gitignore` 等路径时返回 1，避免静默漏读。
 
-**CI 脚本注意事项（当前分支，尚未发布）**
+### CI 脚本注意事项
 
 - 只查看帮助时使用 `sievepath --help`、`sievepath -h` 或 `sievepath verify --help`。把全局帮助放在命令前面（例如 `sievepath --help verify dist --policy policy.json`）会返回 1，不生成报告。执行检查时请去掉帮助参数。
 - `filter`、`explain`、`audit` 会拒绝空字符串位置参数。检查脚本传入的目录和路径变量，避免误用后一个参数。
@@ -315,7 +315,7 @@ node _build/js/release/build/cmd/main/main.js diff --dir examples --before examp
 
 在 Git 模式开启 `--case-insensitive` 时，单独列出的字符与范围有区别。例如 `[A].txt` 不忽略 `a.txt` 或 `A.txt`，`[!A].txt` 会忽略两者。要匹配这两个名字，可以用 `a.txt` 或 `[a].txt`。普通字母、范围 `[A-Z]` 和 POSIX 类保持各自的匹配语义。反斜杠转义的大写字母也按字面与折叠后的输入比较。大小写折叠只针对 ASCII。通用 Glob、扁平模式和清单策略模式不采用这一 Git 特例。
 
-[固定种子生成器](dev/git_parity)用 MoonBit 生成多级目录、规则和文件，在临时 Git 仓库中分别设置 `core.ignoreCase=false` 和 `true`。每个种子创建 48 个独立作用域、144 份规则文件和 1,344 个候选文件。程序批量查询 Git，逐路径核对 CLI 筛选和 SDK 裁定，再比对完整求值与单路径解释。0.1.38 还独立核对 Git 报告的生效规则文件和行号，包含反选、父目录阻断及无匹配情形。详见[交叉验证方法](docs/release-review.md#怎样独立验证)。失败时打印种子、模式、路径和对应的规则文本，退出时清理临时目录。构建 JS 后，可在仓库根目录单独重放：
+[固定种子生成器](dev/git_parity)用 MoonBit 生成多级目录、规则和文件，在临时 Git 仓库中分别设置 `core.ignoreCase=false` 和 `true`。每个种子创建 48 个独立作用域、144 份规则文件和 1,344 个候选文件。程序批量查询 Git，逐路径核对 CLI 筛选和 SDK 裁定，再比对完整求值与单路径解释。自 0.1.38 起还独立核对 Git 报告的生效规则文件和行号，包含反选、父目录阻断及无匹配情形。详见[交叉验证方法](docs/release-review.md#怎样独立验证)。失败时打印种子、模式、路径和对应的规则文本，退出时清理临时目录。构建 JS 后，可在仓库根目录单独重放：
 
 ```sh
 node _build/js/release/build/dev/git_parity/git_parity.js 20261218
@@ -348,7 +348,7 @@ dist/**
 
 ## 完整验证与复现
 
-在仓库根目录执行以下命令。0.1.38 的接口文件由 `moonc v1.0.0-rc3` 所在的工具链生成。要逐字复核 `moon info` 输出，请使用同版工具链。rc1 支持构建和运行，但生成的 `.mbti` 首行注释不同，严格的 Git 差异检查会报告这处差异。
+在仓库根目录执行以下命令。0.1.39 的接口文件由 `moonc v1.0.0-rc3` 所在的工具链生成。要逐字复核 `moon info` 输出，请使用同版工具链。rc1 支持构建和运行，但生成的 `.mbti` 首行注释不同，严格的 Git 差异检查会报告这处差异。
 
 ```sh
 moon version --all

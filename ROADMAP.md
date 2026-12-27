@@ -4,7 +4,7 @@ SievePath 面向离线构建、代码扫描和发布前检查。维护优先级�
 
 ## 已交付
 
-以 [v0.1.38](https://github.com/Novanke/sievepath/tree/v0.1.38) 为基线。命令和安装方法见 [README](README.md)，逐版变化见[更新记录](CHANGELOG.md)。
+以 [v0.1.39](https://github.com/Novanke/sievepath/tree/v0.1.39) 为基线。命令和安装方法见 [README](README.md)，逐版变化见[更新记录](CHANGELOG.md)。
 
 | 使用任务 | 已有能力 | 验证入口 |
 | --- | --- | --- |
@@ -20,6 +20,8 @@ SievePath 面向离线构建、代码扫描和发布前检查。维护优先级�
 ### 离线清单报告和规则来源对照
 
 0.1.38 增加[离线清单报告与演示](docs/release-review.md)。Git 对照分别核验路径结论和生效规则位置，并通过真实文件重放示例中的规则变化。双后端 SDK 和真实目录测试共享[固定用例](dev/git_cases)。
+
+0.1.39 补充了 [CLI 参数检查](README.md#ci-脚本注意事项)。全局帮助误用、空路径和 Windows 非法规则文件名会在扫描前报错。旧脚本混用规则来源时，`filter` 与 `explain` 会提示实际读取的规则。
 
 ## 下一步候选
 

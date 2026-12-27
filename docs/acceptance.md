@@ -1,30 +1,43 @@
 # SievePath 验收与复现
 
-## v0.1.38 验收速查
+## v0.1.39 验收速查
 
-[标签源码](https://github.com/Novanke/sievepath/tree/v0.1.38) · [更新说明](../CHANGELOG.md) · [完整验证命令](../README.md#完整验证与复现) · [开发与 AI 使用说明](AI_USAGE.md)
+[发布说明](https://github.com/Novanke/sievepath/releases/tag/v0.1.39) · [标签源码](https://github.com/Novanke/sievepath/tree/v0.1.39) · [更新说明](../CHANGELOG.md) · [完整验证命令](../README.md#完整验证与复现) · [开发与 AI 使用说明](AI_USAGE.md)
 
 ### 从一个漏发案例开始
 
-在 v0.1.38 源码根目录运行 `moon run cmd/main --target js -- demo --html ../walkthrough.html`，文件名须未被占用。用浏览器打开报告，核对 `dist/app.js` 被父目录剪枝阻断的证据。切换到「修复后」，确认该文件被重新纳入，`.env`、`config/prod.key` 被排除。示例始终使用同一组 12 个文件名。要检查自己的目录，请运行 [verify](release-review.md#用实际目录检查)。
+在 v0.1.39 源码根目录运行 `moon run cmd/main --target js -- demo --html ../walkthrough.html`，文件名须未被占用。用浏览器打开报告，核对 `dist/app.js` 被父目录剪枝阻断的证据。切换到「修复后」，确认该文件被重新纳入，`.env`、`config/prod.key` 被排除。示例始终使用同一组 12 个文件名。要检查自己的目录，请运行 [verify](release-review.md#用实际目录检查)。
 
 ### 九项要求与复核方法
 
-| 验收项 | 0.1.38 复核入口 | 核查重点 |
+| 验收项 | 0.1.39 复核入口 | 核查重点 |
 | --- | --- | --- |
 | 1. MoonBit 与编译器 | [模块清单](../moon.mod) · `moon version --all` | 75 个 MoonBit 源文件，含测试、示例和开发工具。无第三方包依赖。本地验证 moonc v1.0.0-rc1+3c0520448 和 v1.0.0-rc3+59b6157b9。CI 检查不低于 1.0.0-rc1 |
-| 2. 公开仓库与记录 | [提交历史](https://github.com/Novanke/sievepath/commits/v0.1.38/) · [版本差异](https://github.com/Novanke/sievepath/compare/v0.1.37...v0.1.38) | 核对标签、修复记录与对应 CI 的提交号 |
-| 3. 源码结构与功能 | [公开接口](../pkg.generated.mbti) · [架构](architecture.md) · [报告实现](../cmd/main/review.mbt) | 根包负责判定和解释，报告消费同一份检查结果。公开函数签名与 v0.1.37 一致。三个仅含私有字段的类型改为不透明类型 |
+| 2. 公开仓库与记录 | [提交历史](https://github.com/Novanke/sievepath/commits/v0.1.39/) · [版本差异](https://github.com/Novanke/sievepath/compare/v0.1.38...v0.1.39) | 核对标签、修复记录与对应 CI 的提交号 |
+| 3. 源码结构与功能 | [公开接口](../pkg.generated.mbti) · [架构](architecture.md) · [报告实现](../cmd/main/review.mbt) | 对照 v0.1.38，根包与公开接口保持不变。命令行参数校验见 [入口](../cmd/main/main.mbt) 和 [扫描文件名](../cmd/main/scan_names.mbt) |
 | 4. 可复现文档 | [安装与使用](../README.md#安装方式) · `node scripts/verify_readme.mjs` | 双后端运行 README 示例，检查命令、输出、许可和版本 |
 | 5. 持续集成 | [工作流](../.github/workflows/ci.yml) · [公开运行记录](https://github.com/Novanke/sievepath/actions/workflows/ci.yml) | Ubuntu 与 Windows 运行格式、接口、双后端检查、测试、发布构建与真实 Git 对照 |
 | 6. 可运行示例 | [三个 SDK 示例](../examples) · [离线演示](release-review.md) | 两个后端共六次 SDK 运行。演示显示违规到通过，Git 独立重放三处变化 |
-| 7. 核心路径测试 | [独立验证方法](release-review.md#怎样独立验证) · [覆盖率口径](#覆盖率如何解读) | Windows 本地 Wasm GC 113/113，JS 138/138，CLI 47 个场景。根包覆盖率 95.98%，CI 下限 94% |
-| 8. Mooncakes | [版本文档](https://mooncakes.io/docs/Novanke/sievepath@0.1.38) · [注册表元数据](https://mooncakes.io/api/v0/manifest/Novanke/sievepath@0.1.38) | 检查模块名、精确版本和构建状态，按下节在仓库外调用 |
+| 7. 核心路径测试 | [独立验证方法](release-review.md#怎样独立验证) · [覆盖率口径](#覆盖率如何解读) | Windows 本地 Wasm GC 113/113，JS 140/140，CLI 51 个场景。根包覆盖率 95.98%，CI 下限 94% |
+| 8. Mooncakes | [版本文档](https://mooncakes.io/docs/Novanke/sievepath@0.1.39) · [注册表元数据](https://mooncakes.io/api/v0/manifest/Novanke/sievepath@0.1.39) | 检查模块名、精确版本和构建状态，按下节在仓库外调用 |
 | 9. 许可与来源 | [Apache-2.0 正文](../LICENSE) · [实现来源](../README.md#相关工具与实现来源) | 许可全文摘要、清单及 README 一致性由脚本检查。Git 仅作为语义基准和测试工具 |
+
+### 复现 0.1.39 的命令行修复
+
+在仓库根目录执行 `moon build --target js --release --deny-warn` 和 `node scripts/verify_cli.mjs`。最后四组场景会创建临时目录，检查进程退出码、标准输出、错误提示和报告文件。脚本退出时清理夹具。
+
+| 检查 | 预期结果 |
+| --- | --- |
+| 全局 `--help` 或 `-h` 后追加 `verify` 和策略 | 退出 1，标准输出为空，不生成 HTML。单独帮助与 `verify --help` 仍退出 0 |
+| 目录或目标被脚本展开为空字符串 | `filter`、`explain`、`audit` 退出 1，后续路径不会替代空参数 |
+| `--ignore-name "*.ignore"` | Windows 拒绝非法文件名。Linux 按字面文件名读取，不展开星号 |
+| 两种顺序混用 `--rules` 和 `--ignore-name` | `filter`、`explain` 的标准输出与单独 `--rules` 一致，标准错误给出提示。`verify` 退出 1 |
+
+可手动运行 `node _build/js/release/build/cmd/main/main.js --help verify . --policy docs/release-policy.json` 检查第一项。移除开头的 `--help` 后才会执行策略检查。策略违规返回 2，参数错误返回 1。
 
 ### 全新工程验证
 
-在仓库外的空目录执行 [README 安装与完整示例](../README.md#安装方式)。固定使用 `moon add Novanke/sievepath@0.1.38`。确认 `moon.mod` 依赖版本与安装目录内模块版本一致，且无本地路径替代。分别运行以下命令。
+在仓库外的空目录执行 [README 安装与完整示例](../README.md#安装方式)。固定使用 `moon add Novanke/sievepath@0.1.39`。确认 `moon.mod` 依赖版本与安装目录内模块版本一致，且无本地路径替代。分别运行以下命令。
 
 ```sh
 moon run app --target wasm-gc --release --deny-warn
@@ -35,7 +48,7 @@ moon run app --target js --release --deny-warn
 
 ### 工具链兼容性
 
-首次 CI 在 `moon info` 的文件差异检查失败。用临时安装的 `moon 0.1.20261218`、`moonc v1.0.0-rc3+59b6157b9` 复现新版生成文件的首行变更。随后 `--deny-warn` 检出了 `pub_struct_all_private`。`ImpactGuard`、`ManifestPolicy`、`RuleCache` 在接口文件中现在显示为 `type`，字段依旧不可从包外访问，保留原有构造函数和方法。CI 仍逐字核对所有接口文件，并拒绝编译警告。
+v0.1.38 开发期间，首次 CI 在 `moon info` 的文件差异检查失败。用临时安装的 `moon 0.1.20261218`、`moonc v1.0.0-rc3+59b6157b9` 复现新版生成文件的首行变更。随后 `--deny-warn` 检出了 `pub_struct_all_private`。`ImpactGuard`、`ManifestPolicy`、`RuleCache` 在接口文件中现在显示为 `type`，字段依旧不可从包外访问，保留原有构造函数和方法。CI 仍逐字核对所有接口文件，并拒绝编译警告。
 
 ### 交叉验证边界
 
@@ -107,11 +120,11 @@ FAIL included=2 ignored=1 missing=1 forbidden=1
 
 在 Git 检出目录根部执行 `node scripts/coverage.mjs`。脚本将当前工作树的 MoonBit 源文件和包清单复制到独立临时目录，运行 `moon test --target js --enable-coverage --deny-warn`，再用 `moon coverage report -f summary` 生成全仓及两个包的报告。旧目录中的跟踪文件可能冲突，因此每次都重新采集，结束后清理。CI 将表格和逐文件明细写入 GitHub Actions 任务摘要。
 
-| JS 单测行覆盖范围 | 0.1.33 | 0.1.34 | 0.1.37 | 0.1.38 | 保护条件 |
-| --- | ---: | ---: | ---: | ---: | --- |
-| 核心库 | 1,886/1,987 (94.92%) | 1,904/1,987 (95.82%) | 2,028/2,116 (95.84%) | 2,031/2,116 (95.98%) | 低于 94% 失败 |
-| CLI 包 | 72/602 (11.96%) | 359/616 (58.28%) | 397/655 (60.61%) | 526/844 (62.32%) | 报告 |
-| 全仓 | 1,958/3,570 (54.85%) | 2,263/3,584 (63.14%) | 2,425/3,752 (64.63%) | 2,558/3,962 (64.56%) | 报告 |
+| JS 单测行覆盖范围 | 0.1.33 | 0.1.34 | 0.1.37 | 0.1.38 | 0.1.39 | 保护条件 |
+| --- | ---: | ---: | ---: | ---: | ---: | --- |
+| 核心库 | 1,886/1,987 (94.92%) | 1,904/1,987 (95.82%) | 2,028/2,116 (95.84%) | 2,031/2,116 (95.98%) | 2,031/2,116 (95.98%) | 低于 94% 失败 |
+| CLI 包 | 72/602 (11.96%) | 359/616 (58.28%) | 397/655 (60.61%) | 526/844 (62.32%) | 537/865 (62.08%) | 报告 |
+| 全仓 | 1,958/3,570 (54.85%) | 2,263/3,584 (63.14%) | 2,425/3,752 (64.63%) | 2,558/3,962 (64.56%) | 2,569/3,983 (64.50%) | 报告 |
 
 核心库下限从 0.1.34 起设为 94%。判定直接使用命中行数和总行数，显示百分比的舍入不影响结果。测试失败、报告无法解析或分母为零也会阻止检查通过。本地将脚本副本的阈值临时调到 96% 验证了失败路径。
 

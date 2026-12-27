@@ -35,6 +35,8 @@ moon run examples/audit_sdk --target js --release --deny-warn
 
 0.1.38 的命令帮助、报告渲染和交叉验证由 Codex 辅助实现。报告直接展示 SDK 的检查结果，前端只做筛选、切换和打印。演示中的规则改动会在真实 Git 仓库里重放，另用[清单真值表](../manifest_oracle_test.mbt)独立推导 864 组预期结果。只改 Git 测试进程返回的来源行号、保留文件判定时，对照工具仍能报出差异。复现方法与验证边界见[离线报告说明](release-review.md)。
 
+0.1.39 复核时，Codex 最初建议让 `filter`、`explain` 和 `verify` 一样拒绝混用规则来源。[原有兼容测试](../cmd/main/commands_wbtest.mbt)表明前两条命令明确支持 `--rules` 覆盖目录规则，因此保留优先级与退出码，只向标准错误发出提示。[真实目录测试](../scripts/verify_cli.mjs)按两种顺序传参，将标准输出与仅传 `--rules` 的结果逐字比较，并检查 `verify` 仍拒绝冲突。
+
 ## 如何判断修改是否可靠
 
 - 对照外部行为。用 [Git 对照脚本](../scripts/verify_gitignore.mjs)检查默认模式。Git 负责给出路径判定。[固定种子对照](../dev/git_parity/main.mbt)另取 Git 的详细输出验证规则文件和行号。诊断文本、完整解释链和 JSON 结构由项目自身测试约束。
