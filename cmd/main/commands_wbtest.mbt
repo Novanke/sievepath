@@ -7,6 +7,24 @@ fn[T] cli_failure(result : Result[T, String]) -> String {
 }
 
 ///|
+test "empty arguments cannot shift a later positional into an earlier slot" {
+  assert_eq(
+    cli_failure(parse_filter(["filter", "", "other"])),
+    "filter requires a non-empty directory",
+  )
+  for args in [["", "other", "file"], ["root", "", "file"]] {
+    assert_eq(
+      cli_failure(prepare_explain(["explain"] + args)),
+      "explain requires a non-empty directory and path",
+    )
+  }
+  assert_eq(
+    cli_failure(prepare_audit(["audit", "unreadable", "", "--strict"])),
+    "audit requires non-empty targets",
+  )
+}
+
+///|
 test "verify rejects conflicting sources and malformed options before policy IO" {
   let base = ["verify", "--policy", "unreadable.json"]
   for

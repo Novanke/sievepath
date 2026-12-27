@@ -752,7 +752,68 @@ try {
   assert.ok(fs.readFileSync(demoPage,"utf8").includes("9 个判定未变"));
   assert.equal(runCli(["demo","--html",demoPage]).status, 1);
   assert.equal(runCli(["demo","--html","--bad.html"]).status, 1);
-  console.log("CLI verification passed (47 end-to-end scenarios).");
+
+  function expectUsageError(args, reason) {
+    const result = runCli(args, scratchEnv);
+    assert.equal(result.status, 1, JSON.stringify(args));
+    assert.equal(result.stdout, "");
+    assert.match(result.stderr, reason);
+    assert.deepEqual(fs.readdirSync(scratch), []);
+  }
+
+  // 48. A global help prefix must not turn a failed release check into a pass.
+  const skippedReport = path.join(tmpRoot, "skipped.html");
+  for (const flag of ["--help", "-h"]) {
+    const help = runCli([flag]);
+    assert.equal(help.status, 0);
+    assert.match(help.stdout, /Usage:/);
+    expectUsageError([flag, ...verifyArgs, "--html", skippedReport], /must be used alone/);
+    assert.equal(fs.existsSync(skippedReport), false);
+  }
+
+  // 49. Empty environment variables cannot shift the scan root or target.
+  for (const args of [
+    ["filter", "", repoDir, "--json"],
+    ["explain", repoDir, "", "debug.log"],
+    ["audit", repoDir, "", "--strict"],
+  ]) expectUsageError(args, /non-empty/);
+
+  // 50. Discovery takes a literal platform file name, never a glob.
+  if (process.platform === "win32") {
+    for (const args of [["filter", repoDir], ["explain", repoDir, "debug.log"],
+      ["audit", repoDir, "--strict"], verifyArgs]) {
+      for (const name of ["*.ignore", "C:.gitignore"]) {
+        expectUsageError([...args, "--ignore-name", name], /--ignore-name expects/);
+      }
+    }
+  } else {
+    writeFile("literal/*.ignore", "private.log\n");
+    writeFile("literal/private.log", "");
+    const literalName = runCli(["filter", path.join(tmpRoot, "literal"), "--ignore-name", "*.ignore"]);
+    assert.equal(literalName.status, 0, literalName.stderr);
+    assert.equal(literalName.stdout.trim(), "*.ignore");
+  }
+
+  // 51. Preserve snapshot output byte for byte and warn only on an override.
+  const snapshotFlags = ["--rules", writeFile("only-tmp.ignore", "*.tmp\n")];
+  const discover = ["--ignore-name", ".gitignore"];
+  for (const args of [["filter", repoDir, "--json"], ["explain", repoDir, "debug.log"]]) {
+    const single = runCli([...args, ...snapshotFlags]);
+    const local = runCli([...args, ...discover]);
+    for (const result of [single, local]) {
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stderr, "");
+    }
+    assert.notEqual(single.stdout, local.stdout);
+    for (const flags of [[...discover, ...snapshotFlags], [...snapshotFlags, ...discover]]) {
+      const both = runCli([...args, ...flags]);
+      assert.equal(both.status, 0, both.stderr);
+      assert.equal(both.stdout, single.stdout);
+      assert.match(both.stderr, /warning: --rules overrides --ignore-name/);
+    }
+  }
+  expectUsageError([...verifyArgs, ...snapshotFlags, ...discover], /mutually exclusive/);
+  console.log("CLI verification passed (51 end-to-end scenarios).");
 } finally {
   assert.equal(path.dirname(fs.realpathSync(tmpRoot)), tempParent);
   fs.rmSync(tmpRoot, { recursive: true, force: true });

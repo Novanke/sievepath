@@ -1,4 +1,26 @@
 ///|
+test "rule discovery checks literal names against the scanning platform" {
+  for windows in [true, false] {
+    for name in ["", ".", "..", ".git", "a/b", "a\u{0}b"] {
+      assert_false(valid_ignore_name(name, windows~))
+    }
+    for
+      name in [
+        ".gitignore", ".GITIGNORE", ".gitignore.local", "rules [1]", "规则",
+      ] {
+      assert_true(valid_ignore_name(name, windows~))
+    }
+  }
+  for
+    name in [
+      "a\\b", "C:.gitignore", "*.ignore", "a?b", "a\"b", "<a", "b>", "a|b", "a\tb",
+    ] {
+    assert_false(valid_ignore_name(name, windows=true))
+    assert_true(valid_ignore_name(name, windows=false))
+  }
+}
+
+///|
 test "Git metadata detection reserves complete names only" {
   for windows in [true, false] {
     assert_true(is_git_metadata(".git", windows~))

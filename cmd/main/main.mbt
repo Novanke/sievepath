@@ -118,6 +118,7 @@ fn print_usage() -> Unit {
     #|  sievepath audit <path...> [--independent] [--ignore-name <name>] [--flat] [--case-insensitive] [--strict] [--json]
     #|  sievepath diff --before <file> --after <file> --dir <dir> [--scope <relative-dir>] [--deny-include <glob>] [--deny-ignore <glob>] [--flat] [--case-insensitive] [--json]
     #|
+    #|In filter and explain, --rules overrides --ignore-name. In verify, choose only one.
     #|Run sievepath <command> --help for an example and exit codes.
   println(help)
 }
@@ -129,14 +130,15 @@ fn has_option_value(args : Array[String], i : Int32) -> Bool {
 }
 
 ///|
-/// The walker compares a single directory entry at every level. A path
-/// would match nothing and could make a strict audit pass with zero rules.
-fn valid_ignore_name(name : String) -> Bool {
-  name != "." &&
-  name != ".." &&
-  !is_git_metadata(name, windows=host_uses_windows_paths()) &&
-  !name.contains("/") &&
-  !(host_uses_windows_paths() && name.contains("\\"))
+/// Only used after a successful parse. Neither option can be a value or
+/// positional path. Keep the legacy override and machine-readable stdout.
+fn warn_rule_override(args : Array[String]) -> Unit {
+  if args.contains("--rules") && args.contains("--ignore-name") {
+    host_write_stderr(
+      args[0] +
+      ": warning: --rules overrides --ignore-name and skips directory rules",
+    )
+  }
 }
 
 ///|
@@ -210,6 +212,8 @@ fn parse_filter(args : Array[String]) -> Result[FilterArgs, String] {
     } else if a == "--json" {
       as_json = true
       i = i + 1
+    } else if a == "" {
+      return Err("filter requires a non-empty directory")
     } else if !a.has_prefix("-") && dir == "" {
       dir = a
       i = i + 1
@@ -242,6 +246,7 @@ fn run_filter(args : Array[String]) -> Int32 {
         1
       }
       Ok(rules) => {
+        warn_rule_override(args)
         spool_filter_results(spool, rules, as_json, show_ignored)
         0
       }
@@ -290,6 +295,8 @@ fn prepare_explain(args : Array[String]) -> Result[String, String] {
     } else if a == "--json" {
       as_json = true
       i = i + 1
+    } else if a == "" {
+      return Err("explain requires a non-empty directory and path")
     } else if !a.has_prefix("-") && dir == "" {
       dir = a
       i = i + 1
@@ -339,6 +346,7 @@ fn run_explain(args : Array[String]) -> Int32 {
       1
     }
     Ok(output) => {
+      warn_rule_override(args)
       println(output)
       0
     }
@@ -385,6 +393,8 @@ fn prepare_audit(args : Array[String]) -> Result[(Iter[String], Bool), String] {
     } else if a == "--json" {
       as_json = true
       i = i + 1
+    } else if a == "" {
+      return Err("audit requires non-empty targets")
     } else if !a.has_prefix("-") {
       targets.push(a)
       i = i + 1
@@ -595,6 +605,11 @@ fn main {
     args.push(a)
   }
   if args.is_empty() || args[0] == "--help" || args[0] == "-h" {
+    if args.length() > 1 {
+      host_write_stderr("global " + args[0] + " must be used alone")
+      host_set_exit_code(1)
+      return
+    }
     print_usage()
     return
   }

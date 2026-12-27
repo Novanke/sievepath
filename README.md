@@ -259,6 +259,13 @@ node _build/js/release/build/cmd/main/main.js audit --independent examples/cli/b
 
 扫描选项 `--ignore-name` 只接受文件名，例如 `.gitignore`。传入 `./.gitignore` 等路径时返回 1，避免静默漏读。
 
+**CI 脚本注意事项（当前分支，尚未发布）**
+
+- 只查看帮助时使用 `sievepath --help`、`sievepath -h` 或 `sievepath verify --help`。把全局帮助放在命令前面（例如 `sievepath --help verify dist --policy policy.json`）会返回 1，不生成报告。执行检查时请去掉帮助参数。
+- `filter`、`explain`、`audit` 会拒绝空字符串位置参数。检查脚本传入的目录和路径变量，避免误用后一个参数。
+- `--ignore-name` 按文件名原文查找。Windows 会拒绝 `*.ignore`、`C:.gitignore` 等含非法字符的名称。Linux 上 `*.ignore` 只匹配字面同名文件。合法的文件名仍可能不存在，请关注审计报告中的规则数。
+- `filter` 和 `explain` 同时收到 `--rules` 和 `--ignore-name` 时仍只读取 `--rules` 指定的文件，并向标准错误输出提示。要逐目录加载规则，请只传 `--ignore-name`。`verify` 继续拒绝两者混用。
+
 Windows 扫描会跳过任意大小写拼写的 `.git` 目录和同名文件，包括工作树指针文件。`--ignore-name` 也拒绝这些保留名称。对于 `.gitignore`，优先使用指定的精确拼写。只有文件系统能按请求名称找到该普通文件时，才接受 `.GITIGNORE`、`.GitIgnore` 等变体。规则来源保留实际文件名，`diff --scope` 的替换快照仍显示逻辑路径。
 
 Linux 继续精确识别 `.git` 与 `.gitignore`，所以 `.GIT` 可以是普通项目目录。以上行为独立于 `--case-insensitive`，该选项控制规则与路径的匹配。其他自定义规则文件名保持精确匹配，`--rules` 仍直接使用指定的规则文件。
