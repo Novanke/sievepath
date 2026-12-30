@@ -39,23 +39,12 @@ jobs:
             curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
             echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
           fi
-      - name: Verify moonc >= 1.0.0-rc1
+      - name: Verify moonc >= 1.0.0-rc3
         shell: bash
         run: |
           moon version --all
-          node -e '
-            const { execFileSync } = require("node:child_process");
-            const out = execFileSync("moonc", ["-v"], { encoding: "utf8" }).trim();
-            const m = out.match(/^v?(\d+)\.(\d+)\.(\d+)(?:-([\w.-]+))?(?:\+[\w.-]+)?/);
-            if (!m) throw new Error("Cannot parse moonc version: " + out);
-            const [maj, min, pat] = m.slice(1, 4).map(Number);
-            const pre = m[4];
-            const ok =
-              maj > 1 ||
-              (maj === 1 && (min > 0 || pat > 0 || !pre || /^rc[1-9]\d*(?:\.[\w.-]+)?$/.test(pre)));
-            if (!ok) throw new Error("sievepath requires moonc >= 1.0.0-rc1, got: " + out);
-            console.log("Verified moonc version:", out);
-          '
+          node --test scripts/check-version.test.mjs
+          node scripts/check-version.mjs
       - name: Check formatting and public interface
         shell: bash
         run: |

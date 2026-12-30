@@ -4,6 +4,18 @@
 
 [发布说明](https://github.com/Novanke/sievepath/releases/tag/v0.1.39) · [标签源码](https://github.com/Novanke/sievepath/tree/v0.1.39) · [更新说明](../CHANGELOG.md) · [完整验证命令](../README.md#完整验证与复现) · [开发与 AI 使用说明](AI_USAGE.md)
 
+### 送审环境复核
+
+从送审快照的仓库根目录运行以下命令。编译器检查随 `main` 更新，已发布的 `v0.1.39` 标签和 Mooncakes 包保持原样。下文历史记录中的工具链版本仅用于回溯。
+
+```sh
+moon version --all
+node --test scripts/check-version.test.mjs
+node scripts/check-version.mjs
+```
+
+版本测试覆盖 rc1、rc2 拒绝，rc3、rc10 和正式版通过，以及版本冲突和命令失败。最后一条命令实际执行 `moonc -v`，版本过低或无法识别时返回非零退出码。
+
 ### 从一个漏发案例开始
 
 在 v0.1.39 源码根目录运行 `moon run cmd/main --target js -- demo --html ../walkthrough.html`，文件名须未被占用。用浏览器打开报告，核对 `dist/app.js` 被父目录剪枝阻断的证据。切换到「修复后」，确认该文件被重新纳入，`.env`、`config/prod.key` 被排除。示例始终使用同一组 12 个文件名。要检查自己的目录，请运行 [verify](release-review.md#用实际目录检查)。
@@ -12,7 +24,7 @@
 
 | 验收项 | 0.1.39 复核入口 | 核查重点 |
 | --- | --- | --- |
-| 1. MoonBit 与编译器 | [模块清单](../moon.mod) · `moon version --all` | 75 个 MoonBit 源文件，含测试、示例和开发工具。无第三方包依赖。本地验证 moonc v1.0.0-rc1+3c0520448 和 v1.0.0-rc3+59b6157b9。CI 检查不低于 1.0.0-rc1 |
+| 1. MoonBit 与编译器 | [模块清单](../moon.mod) · `moon version --all` | 75 个 MoonBit 源文件，含测试、示例和开发工具。无第三方包依赖。送审最低版本为 `moonc 1.0.0-rc3`。本地使用 `v1.0.0-rc3+59b6157b9` 复验，Windows 和 Ubuntu CI 在构建前执行版本检查。 |
 | 2. 公开仓库与记录 | [提交历史](https://github.com/Novanke/sievepath/commits/v0.1.39/) · [版本差异](https://github.com/Novanke/sievepath/compare/v0.1.38...v0.1.39) | 核对标签、修复记录与对应 CI 的提交号 |
 | 3. 源码结构与功能 | [公开接口](../pkg.generated.mbti) · [架构](architecture.md) · [报告实现](../cmd/main/review.mbt) | 对照 v0.1.38，根包与公开接口保持不变。命令行参数校验见 [入口](../cmd/main/main.mbt) 和 [扫描文件名](../cmd/main/scan_names.mbt) |
 | 4. 可复现文档 | [安装与使用](../README.md#安装方式) · `node scripts/verify_readme.mjs` | 双后端运行 README 示例，检查命令、输出、许可和版本 |
@@ -199,11 +211,11 @@ node _build/js/release/build/cmd/main/main.js verify . --policy docs/release-pol
 
 ## 0.1.30 历史基线
 
-验证基线为 [v0.1.30 · 53856ef](https://github.com/Novanke/sievepath/tree/v0.1.30)，对应 [Mooncakes 0.1.30](https://mooncakes.io/docs/Novanke/sievepath@0.1.30)。以下表格仅用于回溯旧版，请以[当前验收速查](#v0137-验收速查)为准。
+验证基线为 [v0.1.30 · 53856ef](https://github.com/Novanke/sievepath/tree/v0.1.30)，对应 [Mooncakes 0.1.30](https://mooncakes.io/docs/Novanke/sievepath@0.1.30)。以下表格仅用于回溯旧版，请以[当前验收速查](#v0139-验收速查)为准。
 
 ### 先看一次发布检查
 
-准备 MoonBit（moonc ≥ 1.0.0-rc1）、Node.js ≥ 22.16 和 Git。已在源码根目录时只需执行最后一行。
+准备 MoonBit（moonc ≥ 1.0.0-rc3）、Node.js ≥ 22.16 和 Git。已在源码根目录时只需执行最后一行。
 
 ```sh
 git clone --branch v0.1.30 https://github.com/Novanke/sievepath.git

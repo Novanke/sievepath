@@ -42,10 +42,12 @@ git check-ignore --no-index -v -- dist/keep.wasm dist/drop.wasm
 
 ## 本地开发
 
-准备 moonc 1.0.0-rc1 或更高版本、Node.js 22.16 或更高版本及 Git。提交代码时可从自己的 Fork 建分支，向 `Novanke/sievepath` 的 `main` 发起 Pull Request。以下命令均在源码根目录执行。
+准备 moonc 1.0.0-rc3 或更高版本、Node.js 22.16 或更高版本及 Git。提交代码时可从自己的 Fork 建分支，向 `Novanke/sievepath` 的 `main` 发起 Pull Request。以下命令均在源码根目录执行。
 
 ```sh
 moon version --all
+node --test scripts/check-version.test.mjs
+node scripts/check-version.mjs
 node --version
 git --version
 moon fmt --check

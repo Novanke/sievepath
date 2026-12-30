@@ -47,7 +47,7 @@ moon run examples/impact_sdk --target wasm-gc --release --deny-warn
 
 ## 环境要求
 
-- **MoonBit 编译器**：`moonc >= 1.0.0-rc1`（本地验证 `v1.0.0-rc1` 和 `v1.0.0-rc3`）
+- **MoonBit 编译器**：`moonc >= 1.0.0-rc3`。在送审分支根目录运行 `node scripts/check-version.mjs` 检查当前编译器。
 - **Node.js**：`>= 22.16`（仅运行 JavaScript 后端产物与离线 CLI 时需要）
 - **Git** 用于检出源码、检查接口变更和运行对照测试。SDK 和 CLI 运行时无需 Git。
 
@@ -348,10 +348,12 @@ dist/**
 
 ## 完整验证与复现
 
-在仓库根目录执行以下命令。0.1.39 的接口文件由 `moonc v1.0.0-rc3` 所在的工具链生成。要逐字复核 `moon info` 输出，请使用同版工具链。rc1 支持构建和运行，但生成的 `.mbti` 首行注释不同，严格的 Git 差异检查会报告这处差异。
+以下命令在送审分支 `main` 的仓库根目录运行。快速体验使用的 `v0.1.39` 标签和 Mooncakes 包保留发布时的内容。要逐字复核 `moon info` 输出，建议使用生成接口文件时的 `moonc v1.0.0-rc3+59b6157b9`。
 
 ```sh
 moon version --all
+node --test scripts/check-version.test.mjs
+node scripts/check-version.mjs
 moon fmt --check
 moon info
 git diff --exit-code -- '*.mbti'
